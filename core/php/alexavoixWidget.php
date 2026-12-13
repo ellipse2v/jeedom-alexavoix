@@ -155,7 +155,9 @@ class alexavoixWidget {
         . '<button type="button" class="av-btn av-go" data-av-select="' . self::e($id) . '" title="' . $def[1] . ' : lancer"><i class="fas fa-play"></i></button></div>';
     }
     if ($more !== '') {
-      $h .= '<details class="av-more"><summary><i class="fas fa-chevron-right"></i> Plus</summary>' . $more . '</details>';
+      // Panel drawn over the card: Jeedom widgets have a fixed size, an inline drawer would be cut off.
+      $h .= '<button type="button" class="av-more-btn" title="Routines, radios, sons"><i class="fas fa-ellipsis-h"></i> Plus</button>';
+      $h .= '<div class="av-panel" hidden><button type="button" class="av-back"><i class="fas fa-chevron-left"></i> Retour</button>' . $more . '</div>';
     }
 
     // 3. Glanceable footer: next alarm / timer / reminder, Do Not Disturb, last dialogue.

@@ -60,6 +60,22 @@
           setToggle(t, !on);
         });
       });
+      // "Plus" panel over the card, with the background of the widget (theme colour).
+      var panel = w.querySelector('.av-panel');
+      if (panel) {
+        var bg = function () {
+          for (var el = w; el; el = el.parentElement) {
+            var c = getComputedStyle(el).backgroundColor;
+            if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c;
+          }
+          return '';
+        };
+        w.querySelector('.av-more-btn').addEventListener('click', function () {
+          panel.style.backgroundColor = bg();
+          panel.hidden = false;
+        });
+        panel.querySelector('.av-back').addEventListener('click', function () { panel.hidden = true; });
+      }
       var showRange = function (r) {
         var v = r.parentNode.querySelector('.av-val');
         v.textContent = r.value + ' ' + v.dataset.avUnit;
@@ -180,12 +196,15 @@
   .alexavoix-widget .av-range i { opacity: .7; width: 14px; text-align: center; }
   .alexavoix-widget .av-range input { flex: 1; accent-color: var(--av-accent); margin: 0; }
   .alexavoix-widget .av-val { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; opacity: .8; }
-  /* "Plus" drawer */
-  .alexavoix-widget .av-more { border-top: 1px solid var(--av-line); padding-top: 6px; }
-  .alexavoix-widget .av-more summary { list-style: none; cursor: pointer; font-size: 11px; opacity: .65; user-select: none; }
-  .alexavoix-widget .av-more summary::-webkit-details-marker { display: none; }
-  .alexavoix-widget .av-more summary i { font-size: 9px; transition: transform .15s; }
-  .alexavoix-widget .av-more[open] summary i { transform: rotate(90deg); }
+  /* "Plus" panel, drawn over the card */
+  .alexavoix-widget { position: relative; }
+  .alexavoix-widget .av-more-btn { align-self: flex-start; border: 0; background: var(--av-soft); color: inherit; border-radius: 999px; padding: 3px 10px;
+    font-size: 11px; cursor: pointer; }
+  .alexavoix-widget .av-more-btn:hover { background: var(--av-line); }
+  .alexavoix-widget .av-panel { position: absolute; inset: 0; z-index: 5; padding: 8px 12px; box-sizing: border-box; overflow-y: auto;
+    border-radius: inherit; display: flex; flex-direction: column; gap: 4px; }
+  .alexavoix-widget .av-panel[hidden] { display: none; }
+  .alexavoix-widget .av-back { align-self: flex-start; border: 0; background: transparent; color: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 0 4px; }
   .alexavoix-widget .av-pick { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
   .alexavoix-widget .av-pick > i { opacity: .7; width: 14px; text-align: center; }
   .alexavoix-widget .av-pick select { flex: 1; min-width: 0; border: 1px solid var(--av-line); border-radius: 8px; padding: 4px 6px; background: var(--av-soft); color: inherit; font-size: 12px; }

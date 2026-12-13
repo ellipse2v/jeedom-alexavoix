@@ -92,7 +92,8 @@ Chaque Echo a son widget, qui suit le thème clair ou sombre de Jeedom :
 
 - en haut, ce qui sert tous les jours : le champ de message avec **Parler** (ou la touche Entrée) et **Annoncer**,
   le lecteur (réduit à une ligne quand rien ne joue) et le volume ; après un envoi, le bouton affiche ✓ ou ✗ ;
-- **Plus**, replié : routines, radios et sons, chacun avec son bouton ▶ ;
+- **Plus** ouvre un panneau par-dessus la carte (bouton Retour pour revenir) : routines, radios et sons, chacun avec
+  son bouton ▶ ;
 - en bas : prochaine alarme, minuteur et rappel, Ne pas déranger (cliquez pour changer) et la dernière phrase
   entendue.
 
