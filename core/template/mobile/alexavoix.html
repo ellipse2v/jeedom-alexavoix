@@ -15,6 +15,8 @@
       // Runs an action command; the button shows a tick or a cross for a moment.
       var run = function (id, value, btn, done) {
         if (!id) return;
+        // one request at a time per button: repeated clicks would make Amazon throttle the account
+        if (btn && btn.classList.contains('av-wait')) return;
         if (btn) { btn.classList.remove('av-ok', 'av-ko'); btn.classList.add('av-wait'); }
         var flash = function (cls) {
           if (!btn) return;

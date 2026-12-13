@@ -1,5 +1,11 @@
 # Changelog Alexa Voix
 
+## 2026-12-13 (4)
+
+- Une commande à laquelle Amazon tarde à répondre renvoie une erreur claire au bout de 20 s au lieu de « Démon
+  injoignable » ; un message dans le log signale quand Amazon limite les demandes. Le widget ignore les clics répétés
+  tant que la commande précédente n'a pas répondu.
+
 ## 2026-12-13 (3)
 
 - Nouveau widget pour chaque Echo (thème clair et sombre) : message avec Parler et Annoncer, lecteur, volume, tiroir « Plus » (routines, radios, sons), prochaines alarmes,

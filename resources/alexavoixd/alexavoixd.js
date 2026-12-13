@@ -30,6 +30,8 @@ const LOCALE = 'fr-FR';
 const RETRY_DELAY = 10 * 60 * 1000;
 const PLAYER_POLL = 60 * 1000;
 const NOTIFICATIONS_POLL = 5 * 60 * 1000;
+// Jeedom waits 30 s for an answer; Amazon can hold a request much longer (rate limit: the library retries after 30-60 s).
+const ACTION_TIMEOUT = 20 * 1000;
 
 function createLogger(level) {
     const order = { debug: 0, info: 1, warning: 2, error: 3, none: 4 };
@@ -67,7 +69,8 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         const initOptions = Object.assign({}, options.alexa, {
             cookie: saved || undefined,
             formerRegistrationData: saved || undefined,
-            logger: (m) => log.debug(lib.redact(m)),
+            logger: (m) => (/rate exceeded|Too many requests/i.test(m) ? log.warning('Amazon limite les demandes (trop de commandes d’affilée), nouvel essai dans 30 à 60 s')
+                : log.debug(lib.redact(m))),
         });
         alexa.on('cookie', () => {
             if (alexa.cookieData) {
@@ -302,7 +305,30 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         const fn = ACTIONS[body && body.action];
         if (!fn) throw httpError(400, 'Action inconnue : ' + (body && body.action));
         requireDevice(body.serial);
-        return (await fn(body)) || {};
+        return (await answerWithin(Promise.resolve().then(() => fn(body)), body.action)) || {};
+    }
+
+    // Answers Jeedom before its own timeout; the request to Amazon goes on and its late error is logged.
+    function answerWithin(promise, what) {
+        return new Promise((resolve, reject) => {
+            let done = false;
+            const timer = setTimer(() => {
+                if (done) return;
+                done = true;
+                reject(httpError(504, 'Amazon ne répond pas (trop de demandes d’affilée ?) : ' + what + ' sera peut-être exécuté en retard'));
+            }, ACTION_TIMEOUT);
+            promise.then((r) => {
+                if (done) return log.info(what + ': done late');
+                done = true;
+                clearTimeout(timer);
+                resolve(r);
+            }, (e) => {
+                if (done) return log.warning(what + ' (late): ' + e.message);
+                done = true;
+                clearTimeout(timer);
+                reject(e);
+            });
+        });
     }
 
     function reloadDevices() {
