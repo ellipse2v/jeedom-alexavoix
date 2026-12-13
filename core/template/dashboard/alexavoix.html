@@ -78,6 +78,27 @@
         });
         panel.querySelector('.av-back').addEventListener('click', function () { panel.hidden = true; });
       }
+      // Lists: add with the field (or Enter), remove with the cross of an item.
+      w.querySelectorAll('[data-av-add]').forEach(function (b) {
+        var field = b.parentNode.querySelector('.av-text');
+        var add = function () {
+          if (!field.value.trim()) { field.focus(); return; }
+          run(b.dataset.avAdd, { message: field.value.trim() }, b, function () { field.value = ''; });
+        };
+        b.addEventListener('click', add);
+        field.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') add(); });
+      });
+      w.addEventListener('click', function (ev) {
+        var x = ev.target.closest && ev.target.closest('[data-av-remove]');
+        if (!x) return;
+        run(x.dataset.avRemove, { message: x.dataset.avItem }, null, function () { x.parentNode.remove(); });
+      });
+      var mute = w.querySelector('.av-mute');
+      if (mute) mute.addEventListener('click', function () {
+        var r = w.querySelector('[data-av-slider]');
+        var muted = r && Number(r.value) === 0;
+        run(muted ? mute.dataset.avUnmute : mute.dataset.avMute, null, mute);
+      });
       var showRange = function (r) {
         var v = r.parentNode.querySelector('.av-val');
         v.textContent = r.value + ' ' + v.dataset.avUnit;
@@ -99,7 +120,17 @@
         v = v === undefined || v === null ? '' : String(v);
         switch (el.dataset.avKind) {
           case 'cover': el.style.backgroundImage = v ? "url('" + v.replace(/'/g, '%27') + "')" : ''; break;
-          case 'range': if (document.activeElement !== el && v !== '') { el.value = v; showRange(el); } break;
+          case 'range':
+            if (document.activeElement !== el && v !== '') { el.value = v; showRange(el); }
+            if (mute && el.dataset.avSlider) mute.classList.toggle('av-on', v === '0');
+            break;
+          case 'items':
+            var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+            el.innerHTML = v.split(', ').filter(function (t) { return t.trim(); }).map(function (t) {
+              return '<span class="av-chip av-item">' + esc(t) + (el.dataset.avRemoveId ? '<button type="button" class="av-x" data-av-remove="'
+                + el.dataset.avRemoveId + '" data-av-item="' + esc(t).replace(/"/g, '&quot;') + '" title="{{Retirer}}">×</button>' : '') + '</span>';
+            }).join('');
+            break;
           case 'toggle': setToggle(el, v === '1' || v === 'true'); break;
           case 'lit': el.classList.toggle('av-lit', v === '1' || v === 'true'); break;
           case 'detect': el.textContent = v === '1' ? '{{Détection}}' : '{{Rien}}'; break;
@@ -220,6 +251,19 @@
   .alexavoix-widget .av-dnd.av-on { border-color: rgba(122,92,255,.5); color: var(--av-accent2); }
   .alexavoix-widget .av-last { font-size: 11px; font-style: italic; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .alexavoix-widget .av-last i { font-size: 9px; opacity: .6; }
+  /* mute */
+  .alexavoix-widget .av-mute { width: 24px; height: 24px; font-size: 12px; }
+  .alexavoix-widget .av-mute .fa-volume-mute, .alexavoix-widget .av-mute.av-on .fa-volume-down { display: none; }
+  .alexavoix-widget .av-mute.av-on .fa-volume-mute { display: inline; color: var(--av-ko); }
+  /* lists */
+  .alexavoix-widget .av-list { display: flex; flex-direction: column; gap: 6px; }
+  .alexavoix-widget .av-list + .av-list { border-top: 1px solid var(--av-line); padding-top: 8px; }
+  .alexavoix-widget .av-list-name { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; opacity: .7; }
+  .alexavoix-widget .av-item { padding-right: 4px; }
+  .alexavoix-widget .av-x { border: 0; background: transparent; color: inherit; opacity: .5; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 3px; }
+  .alexavoix-widget .av-x:hover { opacity: 1; color: var(--av-ko); }
+  .alexavoix-widget .av-add { display: flex; gap: 6px; align-items: center; }
+  .alexavoix-widget .av-add .av-text { flex: 1; }
   /* smart home card */
   .alexavoix-widget .av-sh-top { display: flex; align-items: center; gap: 10px; }
   .alexavoix-widget .av-reading { font-size: 12px; opacity: .85; }
@@ -230,4 +274,5 @@
   .alexavoix-widget .av-switch { margin-left: auto; border: 0; border-radius: 999px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
     background: var(--av-soft); color: inherit; transition: background .2s; }
   .alexavoix-widget .av-switch.av-on { background: #f5b335; color: #222; }
+  .alexavoix-widget .av-lock.av-on { background: var(--av-ok); color: #fff; }
 </style>

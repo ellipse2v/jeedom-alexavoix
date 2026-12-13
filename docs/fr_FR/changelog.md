@@ -1,5 +1,13 @@
 # Changelog Alexa Voix
 
+## 2026-12-13 (5)
+
+- Moins de demandes à Amazon : le lecteur n'est relu chaque minute que sur les Echo qui jouent (ou qui viennent de
+  recevoir une commande de musique), tous les Echo toutes les 15 minutes.
+- Listes Alexa (courses, tâches, listes perso) : équipement « Listes Alexa », articles, ajout et retrait, widget.
+- Couper le son / Remettre le son (bouton haut-parleur du widget).
+- Serrures connectées à Alexa : Verrouiller / Déverrouiller (expérimental).
+
 ## 2026-12-13 (4)
 
 - Clics répétés : les commandes d'un même Echo partent l'une après l'autre et une commande identique à une commande
