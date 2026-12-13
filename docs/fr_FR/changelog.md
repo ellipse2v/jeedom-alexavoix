@@ -2,6 +2,8 @@
 
 ## 2026-12-13 (4)
 
+- Clics répétés : les commandes d'un même Echo partent l'une après l'autre et une commande identique à une commande
+  en cours n'est pas renvoyée à Amazon.
 - Une commande à laquelle Amazon tarde à répondre renvoie une erreur claire au bout de 20 s au lieu de « Démon
   injoignable » ; un message dans le log signale quand Amazon limite les demandes. Le widget ignore les clics répétés
   tant que la commande précédente n'a pas répondu.
