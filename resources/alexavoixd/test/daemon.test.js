@@ -368,3 +368,16 @@ test('parsePlayer, nextOccurrence, parseWhen, routineList', () => {
     assert.deepStrictEqual(lib.routineList([{ automationId: 'b', name: null, triggers: [{ payload: { utterance: 'bonne nuit' } }] }, { automationId: 'a', name: 'Arrivée', status: 'ENABLED' }, { automationId: 'c', name: 'Off', status: 'DISABLED' }]),
         [{ id: 'a', name: 'Arrivée' }, { id: 'b', name: 'bonne nuit' }]);
 });
+
+test('an action Amazon holds too long is answered before Jeedom gives up', async () => {
+    const { alexa, daemon, timers } = setup({ localCookie: 'c' });
+    alexa.initCallback();
+    let late;
+    alexa.sendSequenceCommand = (serial, seq, cb) => { late = cb; };
+    timers.length = 0;
+    const pending = act(daemon, { serial: 'S1', action: 'sound', value: 'amzn1.sound.lion' });
+    await new Promise((r) => setImmediate(r));
+    timers.forEach((fn) => fn());
+    await assert.rejects(pending, (e) => e.statusCode === 504 && /ne répond pas/.test(e.message));
+    late(null); // answered later: no crash, no second reply
+});

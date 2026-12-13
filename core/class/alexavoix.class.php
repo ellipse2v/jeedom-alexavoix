@@ -143,8 +143,12 @@ class alexavoix extends eqLogic {
     $raw = curl_exec($ch);
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
+    $errno = curl_errno($ch);
     curl_close($ch);
     if ($raw === false) {
+      if ($errno == 28) {
+        throw new Exception(__('Le démon alexavoix ne répond pas : Amazon est trop lent ou limite les demandes', __FILE__));
+      }
       throw new Exception(__('Démon alexavoix injoignable', __FILE__) . ' : ' . $err);
     }
     $data = json_decode($raw, true);
