@@ -112,7 +112,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
               </div>
             </div>
             <div class="col-lg-6">
-              <legend><i class="fab fa-amazon"></i> {{Appareil Amazon}}</legend>
+              <legend><i class="fas fa-user-circle"></i> {{Appareil Amazon}}</legend>
               <div class="form-group">
                 <label class="col-sm-4 control-label">{{Nom dans l'application Alexa}}</label>
                 <div class="col-sm-6"><span class="eqLogicAttr label label-info" data-l1key="configuration" data-l2key="device_name"></span></div>

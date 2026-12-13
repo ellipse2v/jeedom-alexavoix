@@ -29,6 +29,13 @@ class alexavoixDefs {
   //   action: daemon action; input: how the Jeedom options become the request (see actionBody)
   //   link:   info shown by an action (slider value); const: fixed value sent with the action
   public static function commands() {
+    return array_map(function ($def) {
+      $def['icon'] = self::ICONS[$def['logicalId']];
+      return $def;
+    }, self::definitions());
+  }
+
+  private static function definitions() {
     $vol = array('title_placeholder' => 'Volume 0-100 (facultatif)');
     $noTitle = array('title_disable' => 1);
     return array(
@@ -63,12 +70,12 @@ class alexavoixDefs {
       array('logicalId' => 'mediaProgress', 'name' => 'Position', 'type' => 'info', 'subType' => 'numeric', 'unite' => 's', 'cap' => 'music', 'isVisible' => 0),
       array('logicalId' => 'repeat', 'name' => 'Répétition', 'type' => 'info', 'subType' => 'binary', 'cap' => 'music', 'isVisible' => 0),
       array('logicalId' => 'shuffle', 'name' => 'Aléatoire', 'type' => 'info', 'subType' => 'binary', 'cap' => 'music', 'isVisible' => 0),
-      array('logicalId' => 'previous', 'name' => 'Previous', 'type' => 'action', 'subType' => 'other', 'action' => 'previous', 'cap' => 'music', 'icon' => 'fas fa-step-backward'),
-      array('logicalId' => 'pause', 'name' => 'Pause', 'type' => 'action', 'subType' => 'other', 'action' => 'pause', 'cap' => 'music', 'icon' => 'fas fa-pause'),
-      array('logicalId' => 'play', 'name' => 'Play', 'type' => 'action', 'subType' => 'other', 'action' => 'play', 'cap' => 'music', 'icon' => 'fas fa-play'),
-      array('logicalId' => 'next', 'name' => 'Next', 'type' => 'action', 'subType' => 'other', 'action' => 'next', 'cap' => 'music', 'icon' => 'fas fa-step-forward'),
-      array('logicalId' => 'rwd', 'name' => 'Rwd', 'type' => 'action', 'subType' => 'other', 'action' => 'rewind', 'cap' => 'music', 'icon' => 'fas fa-backward', 'isVisible' => 0),
-      array('logicalId' => 'fwd', 'name' => 'Fwd', 'type' => 'action', 'subType' => 'other', 'action' => 'forward', 'cap' => 'music', 'icon' => 'fas fa-forward', 'isVisible' => 0),
+      array('logicalId' => 'previous', 'name' => 'Previous', 'type' => 'action', 'subType' => 'other', 'action' => 'previous', 'cap' => 'music'),
+      array('logicalId' => 'pause', 'name' => 'Pause', 'type' => 'action', 'subType' => 'other', 'action' => 'pause', 'cap' => 'music'),
+      array('logicalId' => 'play', 'name' => 'Play', 'type' => 'action', 'subType' => 'other', 'action' => 'play', 'cap' => 'music'),
+      array('logicalId' => 'next', 'name' => 'Next', 'type' => 'action', 'subType' => 'other', 'action' => 'next', 'cap' => 'music'),
+      array('logicalId' => 'rwd', 'name' => 'Rwd', 'type' => 'action', 'subType' => 'other', 'action' => 'rewind', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'fwd', 'name' => 'Fwd', 'type' => 'action', 'subType' => 'other', 'action' => 'forward', 'cap' => 'music', 'isVisible' => 0),
       array('logicalId' => 'repeaton', 'name' => 'Repeat On', 'type' => 'action', 'subType' => 'other', 'action' => 'repeat', 'const' => 'on', 'cap' => 'music', 'isVisible' => 0),
       array('logicalId' => 'repeatoff', 'name' => 'Repeat Off', 'type' => 'action', 'subType' => 'other', 'action' => 'repeat', 'const' => 'off', 'cap' => 'music', 'isVisible' => 0),
       array('logicalId' => 'shuffleon', 'name' => 'Shuffle On', 'type' => 'action', 'subType' => 'other', 'action' => 'shuffle', 'const' => 'on', 'cap' => 'music', 'isVisible' => 0),
@@ -90,9 +97,26 @@ class alexavoixDefs {
       array('logicalId' => 'whennextreminderlabelinfo', 'name' => 'Libellé du prochain rappel', 'type' => 'info', 'subType' => 'string', 'cap' => 'reminders'),
       array('logicalId' => 'reminder', 'name' => 'Envoyer un rappel', 'type' => 'action', 'subType' => 'message', 'action' => 'reminder', 'input' => 'when', 'cap' => 'reminders',
         'display' => array('title_placeholder' => 'Heure : HH:MM, AAAA-MM-JJ HH:MM ou +minutes', 'message_placeholder' => 'Texte du rappel')),
-      array('logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-sync'),
+      array('logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other'),
     );
   }
+
+  // Font Awesome 5 Free icons (open source, shipped with Jeedom) of the commands.
+  const ICONS = array(
+    'speak' => 'fas fa-comment-dots', 'announcement' => 'fas fa-bullhorn', 'speakssml' => 'fas fa-code',
+    'textCommand' => 'fas fa-microphone', 'announcementgroup' => 'fas fa-broadcast-tower', 'push' => 'fas fa-mobile-alt',
+    'routine' => 'fas fa-list-ol', 'volumeinfo' => 'fas fa-volume-up', 'volume' => 'fas fa-volume-up', 'onLine' => 'fas fa-wifi',
+    'state' => 'fas fa-music', 'title' => 'fas fa-compact-disc', 'subText1' => 'fas fa-user', 'subText2' => 'fas fa-record-vinyl',
+    'providerName' => 'fas fa-headphones', 'url' => 'far fa-image', 'mediaLength' => 'fas fa-hourglass-half',
+    'mediaProgress' => 'fas fa-hourglass-start', 'repeat' => 'fas fa-redo', 'shuffle' => 'fas fa-random',
+    'previous' => 'fas fa-step-backward', 'pause' => 'fas fa-pause', 'play' => 'fas fa-play', 'next' => 'fas fa-step-forward',
+    'rwd' => 'fas fa-backward', 'fwd' => 'fas fa-forward', 'repeaton' => 'fas fa-redo', 'repeatoff' => 'fas fa-redo',
+    'shuffleon' => 'fas fa-random', 'shuffleoff' => 'fas fa-random', 'playList' => 'fas fa-list', 'playMusicTrack' => 'fas fa-music',
+    'radio' => 'fas fa-podcast', 'whennextalarminfo' => 'fas fa-bell', 'whennextmusicalalarminfo' => 'fas fa-bell',
+    'whennexttimerinfo' => 'fas fa-stopwatch', 'alarm' => 'fas fa-bell', 'deleteallalarms' => 'fas fa-bell-slash',
+    'whennextreminderinfo' => 'fas fa-calendar-check', 'whennextreminderlabelinfo' => 'fas fa-sticky-note',
+    'reminder' => 'fas fa-calendar-plus', 'refresh' => 'fas fa-sync',
+  );
 
   public static function command($logicalId) {
     foreach (self::commands() as $def) {

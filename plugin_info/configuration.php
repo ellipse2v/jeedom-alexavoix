@@ -9,7 +9,7 @@ require_once __DIR__ . '/../core/php/alexavoixDefs.php';
 ?>
 <form class="form-horizontal">
   <fieldset>
-    <legend><i class="fab fa-amazon"></i> {{Compte Amazon}}</legend>
+    <legend><i class="fas fa-user-circle"></i> {{Compte Amazon}}</legend>
     <div class="form-group">
       <label class="col-sm-4 control-label">{{Etat de la connexion}}</label>
       <div class="col-sm-6">

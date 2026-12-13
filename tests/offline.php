@@ -42,6 +42,7 @@ foreach ($defs as $d) {
   if (isset($d['link'])) check($d['logicalId'] . ' link refers to an earlier info', array_search($d['link'], $ids) < array_search($d['logicalId'], $ids));
   if ($d['type'] == 'action' && $d['logicalId'] != 'refresh') check($d['logicalId'] . ' has a daemon action', isset($d['action']));
 }
+check('every command has an open source icon', count(array_filter($defs, function ($d) { return preg_match('/^fa[rs] fa-[a-z-]+$/', $d['icon']); })) == count($defs));
 $plain = array_column(alexavoixDefs::commandsFor(array()), 'logicalId');
 $full = array_column(alexavoixDefs::commandsFor(array('music' => 1, 'alarms' => 1, 'reminders' => 1)), 'logicalId');
 check('an Echo without player gets no music commands', !in_array('play', $plain) && in_array('speak', $plain) && in_array('routine', $plain));

@@ -134,3 +134,6 @@ Pour une alarme, gardez une autre voie d'alerte (Telegram, sirène) : Alexa dép
 
 Le plugin utilise la bibliothèque [alexa-remote2](https://github.com/Apollon77/alexa-remote) (licence MIT). Il n'est
 ni affilié à Amazon ni approuvé par Amazon. Alexa est une marque d'Amazon Technologies, Inc.
+
+Icônes : icône du plugin « speakerphone » de [Tabler Icons](https://tabler.io/icons) (licence MIT), icônes des
+commandes [Font Awesome Free](https://fontawesome.com/license/free) (CC BY 4.0), fournies avec Jeedom.

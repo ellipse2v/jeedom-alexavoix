@@ -51,3 +51,10 @@ cd resources/alexavoixd && npm install && npm test
 ## Licence
 
 AGPL-3.0, see [LICENSE](LICENSE).
+
+## Icons
+
+- Plugin icon: "speakerphone" from [Tabler Icons](https://tabler.io/icons) (MIT licence, © Paweł Kuna), white on a
+  blue disc.
+- Command and page icons: [Font Awesome Free 5](https://fontawesome.com/license/free) (icons CC BY 4.0), shipped with
+  Jeedom. No brand icon is used.
