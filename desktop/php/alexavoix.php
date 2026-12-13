@@ -110,6 +110,14 @@ $eqLogics = eqLogic::byType($plugin->getId());
                   <label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="isVisible" checked>{{Visible}}</label>
                 </div>
               </div>
+              <div class="form-group">
+                <label class="col-sm-4 control-label">{{Widget Alexa Voix}}
+                  <sup><i class="fas fa-question-circle tooltips" title="{{Carte avec champ de message (Parler / Annoncer), lecteur, volume, prochaines alarmes. Décoché : affichage standard des commandes Jeedom.}}"></i></sup>
+                </label>
+                <div class="col-sm-6">
+                  <input type="checkbox" class="eqLogicAttr" data-l1key="configuration" data-l2key="widget" checked>
+                </div>
+              </div>
             </div>
             <div class="col-lg-6">
               <legend><i class="fas fa-user-circle"></i> {{Appareil Amazon}}</legend>

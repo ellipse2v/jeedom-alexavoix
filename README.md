@@ -1,4 +1,13 @@
-# Alexa Voix — Jeedom plugin
+# Alexa Voix — Jeedom plugin for Amazon Echo (Alexa-API replacement)
+
+> **FR** — Plugin Jeedom gratuit et open source pour piloter les enceintes Amazon Echo / Alexa : faire parler Alexa,
+> annonces, notifications, volume, musique (Amazon Music, Spotify, radios TuneIn), routines, rappels, alarmes,
+> groupes multiroom, Ne pas déranger, Bluetooth et appareils connectés à Alexa. Remplace les plugins Alexa-API
+> (`alexaapi`) et Alexa - Amazon Music (`alexaamazonmusic`), sans cookie à recopier : connexion unique sur la page
+> d'Amazon, session renouvelée automatiquement. Compatible Jeedom 4.4 et Debian 12.
+> Documentation : [docs/fr_FR/index.md](docs/fr_FR/index.md).
+
+![Echo widget](docs/images/widget.png)
 
 Jeedom plugin (id `alexavoix`) that replaces the unmaintained plugins Alexa-API (`alexaapi`) and
 Alexa - Amazon Music (`alexaamazonmusic`): speech, announcements, voice commands, volume, music player (Amazon Music
@@ -22,6 +31,7 @@ The user documentation is in French: [docs/fr_FR/index.md](docs/fr_FR/index.md).
 | `core/php/alexavoixDefs.php` | Command definitions and request bodies, no Jeedom dependency. |
 | `core/php/jeeAlexavoix.php` | Endpoint called by the daemon (API key of the plugin). |
 | `core/ajax/alexavoix.ajax.php` | Session state, device sync, forget the Amazon session. |
+| `core/php/alexavoixWidget.php`, `core/template/` | Echo widget (speak / announce field, player, volume, next alarms). |
 | `desktop/`, `plugin_info/` | Equipment page, configuration page, `info.json`, `packages.json` (npm dependencies), icon. |
 | `tests/offline.php` | PHP tests with an in-memory Jeedom stub and a fake daemon. |
 
