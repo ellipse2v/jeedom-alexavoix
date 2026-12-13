@@ -68,6 +68,31 @@ Echo qui les gèrent.
 Les textes longs sont découpés en phrases de 250 caractères au plus (limite d'Alexa). Le volume passé dans le titre
 reste appliqué après le message.
 
+#### Parler, annoncer ou notifier : laquelle choisir ?
+
+- **Faire parler Alexa** : l'Echo dit la phrase avec sa voix, directement, comme s'il vous répondait. Rien ne
+  s'affiche. C'est la commande de tous les jours : « Le linge est sec », « Bonjour, il fait 3 degrés, prends un
+  manteau », « La porte du garage est restée ouverte ».
+- **Lancer une annonce** : un carillon retentit d'abord, puis la phrase est lue, et le texte s'affiche sur l'écran
+  des Echo Show. C'est fait pour attirer l'attention : alerte intrusion, « À table ! », sonnette. Une annonce n'est
+  pas jouée si l'Echo est en mode **Ne pas déranger** (pratique la nuit).
+- **Lancer une annonce générale** : la même annonce sur tous les Echo de la maison en une seule commande.
+- **Notification push** : rien n'est dit, le message arrive sur le téléphone, dans l'application Alexa. Utile quand
+  personne n'est à la maison.
+
+Dans un scénario, ajoutez une action, choisissez la commande de l'Echo (par exemple
+`[Salon][Echo Salon][Faire parler Alexa]`) et tapez le texte dans *message* ; les tags et les valeurs de commandes
+Jeedom y sont acceptés (`Il fait #[Maison][Météo][Température]# degrés`).
+
+### Widget
+
+![Widget Alexa Voix](../images/widget.png)
+
+Chaque Echo a son widget : un champ de message avec les boutons **Parler** et **Annoncer**, le lecteur (pochette,
+titre, précédent / lecture / suivant), le volume, les prochaines alarmes et rappels, le mode Ne pas déranger (cliquez
+pour l'activer ou le couper) et la dernière phrase entendue. Décochez **Widget Alexa Voix** dans l'équipement pour
+revenir à l'affichage standard des commandes Jeedom.
+
 ### Sons, dialogue, ne pas déranger, Bluetooth
 
 | Commande | Rôle |

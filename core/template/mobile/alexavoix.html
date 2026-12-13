@@ -1,0 +1,150 @@
+<div class="eqLogic-widget eqLogic allowResize alexavoix-widget" style="width:#width#;height:#height#;#style#" data-eqLogic_id="#id#" data-eqLogic_uid="#uid#" data-version="#version#" data-eqType="#eqType#" data-translate-category="#translate_category#" data-category="#category#" data-tags="#tags#">
+  <span class="statusCmd"></span>
+  <div class="av-head">
+    <span class="av-dot" data-av-online="#online#" title="{{En ligne}}"></span>
+    <a class="av-name" href="#eqLink#">#name_display#</a>
+    <span class="av-object">#object_name#</span>
+  </div>
+  #alexavoix#
+  <script>
+    (function () {
+      var w = document.querySelector('.eqLogic-widget[data-eqLogic_uid="#uid#"]');
+      if (!w || w.dataset.avReady) return;
+      w.dataset.avReady = '1';
+      var run = function (id, value, done) {
+        if (!id) return;
+        w.classList.add('av-busy');
+        jeedom.cmd.execute({
+          id: id, value: value || {}, notify: false,
+          success: function () { w.classList.remove('av-busy'); if (done) done(); },
+          error: function (e) {
+            w.classList.remove('av-busy');
+            jeedomUtils.showAlert ? jeedomUtils.showAlert({ message: e.message, level: 'danger' }) : alert(e.message);
+          }
+        });
+      };
+      var input = w.querySelector('.av-text');
+      var say = function (id) {
+        if (!input || !input.value.trim()) { if (input) input.focus(); return; }
+        run(id, { message: input.value.trim() }, function () { input.value = ''; });
+      };
+      w.querySelectorAll('[data-av-say]').forEach(function (b) {
+        b.addEventListener('click', function () { say(b.dataset.avSay); });
+      });
+      if (input) input.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { var b = w.querySelector('[data-av-say]'); if (b) say(b.dataset.avSay); }
+      });
+      w.querySelectorAll('[data-av-cmd]').forEach(function (b) {
+        b.addEventListener('click', function () { run(b.dataset.avCmd); });
+      });
+      var play = w.querySelector('.av-play');
+      if (play) play.addEventListener('click', function () {
+        var playing = play.classList.contains('av-is-playing');
+        run(playing ? play.dataset.avPause : play.dataset.avPlay);
+        play.classList.toggle('av-is-playing', !playing);
+      });
+      var dnd = w.querySelector('.av-dnd');
+      if (dnd) dnd.addEventListener('click', function () {
+        run(dnd.classList.contains('av-on') ? dnd.dataset.avOff : dnd.dataset.avOn);
+      });
+      var range = w.querySelector('[data-av-slider]');
+      var volVal = w.querySelector('.av-vol-val');
+      if (range) {
+        range.addEventListener('input', function () { volVal.textContent = range.value + ' %'; });
+        range.addEventListener('change', function () { run(range.dataset.avSlider, { slider: range.value }); });
+      }
+
+      // Live updates of the info commands.
+      var when = function (v) {
+        var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(v || '');
+        if (!m) return v || '';
+        var d = new Date(+m[1], +m[2] - 1, +m[3], 12), t = new Date();
+        if (d.toDateString() === t.toDateString()) return m[4];
+        return ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d.getDay()] + ' ' + (+m[3]) + '/' + m[2] + ' ' + m[4];
+      };
+      var apply = function (el, v) {
+        v = v === undefined || v === null ? '' : String(v);
+        switch (el.dataset.avKind) {
+          case 'cover': el.style.backgroundImage = v ? "url('" + v.replace(/'/g, '%27') + "')" : ''; break;
+          case 'range': if (document.activeElement !== el) { el.value = v || 0; volVal.textContent = (v || 0) + ' %'; } break;
+          case 'dnd':
+            el.classList.toggle('av-on', v === '1');
+            el.querySelector('span').textContent = v === '1' ? '{{Ne pas déranger}}' : '{{Disponible}}';
+            break;
+          case 'when':
+            el.textContent = when(v);
+            el.parentNode.classList.toggle('av-hidden', v === '');
+            break;
+          default:
+            el.textContent = v;
+            if (el.classList.contains('av-title')) {
+              if (!v) el.textContent = '{{Aucune lecture}}';
+              el.closest('.av-player').classList.toggle('av-idle', !v);
+            }
+            if (el.parentNode.classList.contains('av-last')) el.parentNode.classList.toggle('av-hidden', !v);
+        }
+      };
+      var watch = function (id, fn) {
+        if (!id || !window.jeedom || !jeedom.cmd) return;
+        if (typeof jeedom.cmd.addUpdateFunction === 'function') jeedom.cmd.addUpdateFunction(id, fn);
+        else jeedom.cmd.update[id] = fn;
+      };
+      w.querySelectorAll('[data-av-info]').forEach(function (el) {
+        watch(el.dataset.avInfo, function (o) { apply(el, o.value); });
+      });
+      var player = w.querySelector('.av-player');
+      if (player && play) watch(player.dataset.avState, function (o) {
+        play.classList.toggle('av-is-playing', String(o.value).toUpperCase() === 'PLAYING');
+      });
+      var dot = w.querySelector('.av-dot');
+      watch('#online_id#', function (o) { dot.dataset.avOnline = o.value == 1 ? '1' : '0'; });
+    })();
+  </script>
+</div>
+<style>
+  .alexavoix-widget { --av-accent: #2b9fd8; --av-accent2: #7a5cff; --av-soft: rgba(128,128,128,.12); --av-line: rgba(128,128,128,.25);
+    min-width: 260px; overflow: hidden; text-align: left; }
+  .alexavoix-widget.av-busy { cursor: progress; }
+  .alexavoix-widget .av-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
+  .alexavoix-widget .av-dot { width: 9px; height: 9px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 0 3px rgba(61,220,132,.18); flex-shrink: 0; }
+  .alexavoix-widget .av-dot[data-av-online="0"] { background: #9a9a9a; box-shadow: none; }
+  .alexavoix-widget .av-name { text-decoration: none !important; font-weight: 700; font-size: 13px; color: inherit !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .alexavoix-widget .av-object { font-size: 10px; opacity: .55; white-space: nowrap; margin-left: auto; }
+  .alexavoix-widget .av-body { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .alexavoix-widget .av-hidden { display: none !important; }
+  .alexavoix-widget .av-say { display: flex; flex-direction: column; gap: 6px; }
+  .alexavoix-widget .av-text { width: 100%; box-sizing: border-box; border: 1px solid var(--av-line); border-radius: 10px; padding: 7px 10px;
+    background: var(--av-soft); color: inherit; font-size: 12px; outline: none; }
+  .alexavoix-widget .av-text:focus { border-color: var(--av-accent); }
+  .alexavoix-widget .av-say-btns { display: flex; gap: 6px; }
+  .alexavoix-widget .av-pill { flex: 1; border: 0; border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 600; color: #fff;
+    background: var(--av-accent); cursor: pointer; transition: filter .15s; }
+  .alexavoix-widget .av-pill-alt { background: var(--av-accent2); }
+  .alexavoix-widget .av-pill:hover { filter: brightness(1.1); }
+  .alexavoix-widget .av-player { display: flex; gap: 10px; align-items: center; background: var(--av-soft); border-radius: 12px; padding: 8px; }
+  .alexavoix-widget .av-cover { width: 54px; height: 54px; border-radius: 8px; flex-shrink: 0; background: var(--av-line) center / cover no-repeat;
+    display: flex; align-items: center; justify-content: center; font-size: 18px; opacity: .9; }
+  .alexavoix-widget .av-cover[style*="url"] i { display: none; }
+  .alexavoix-widget .av-track { flex: 1; min-width: 0; }
+  .alexavoix-widget .av-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .alexavoix-widget .av-artist { font-size: 11px; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 14px; }
+  .alexavoix-widget .av-idle .av-title { font-weight: 500; opacity: .6; }
+  .alexavoix-widget .av-controls { display: flex; gap: 4px; margin-top: 4px; }
+  .alexavoix-widget .av-btn { border: 0; background: transparent; color: inherit; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 13px; }
+  .alexavoix-widget .av-btn:hover { background: var(--av-line); }
+  .alexavoix-widget .av-play { background: var(--av-accent); color: #fff; }
+  .alexavoix-widget .av-play:hover { background: var(--av-accent); filter: brightness(1.1); }
+  .alexavoix-widget .av-play .fa-pause, .alexavoix-widget .av-play.av-is-playing .fa-play { display: none; }
+  .alexavoix-widget .av-play.av-is-playing .fa-pause { display: inline; }
+  .alexavoix-widget .av-volume { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .alexavoix-widget .av-volume i { opacity: .7; }
+  .alexavoix-widget .av-volume input { flex: 1; accent-color: var(--av-accent); margin: 0; }
+  .alexavoix-widget .av-vol-val { width: 38px; text-align: right; font-variant-numeric: tabular-nums; opacity: .8; }
+  .alexavoix-widget .av-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .alexavoix-widget .av-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    background: var(--av-soft); border: 1px solid transparent; color: inherit; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .alexavoix-widget button.av-chip { cursor: pointer; }
+  .alexavoix-widget .av-dnd.av-on { border-color: rgba(122,92,255,.5); color: var(--av-accent2); }
+  .alexavoix-widget .av-last { font-size: 11px; font-style: italic; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .alexavoix-widget .av-last i { font-size: 9px; opacity: .6; }
+</style>

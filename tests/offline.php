@@ -10,6 +10,7 @@ $files = array(
   'core/php/core.inc.php' => __DIR__ . '/stub/core.inc.php',
   'plugins/alexavoix/core/class/alexavoix.class.php' => __DIR__ . '/../core/class/alexavoix.class.php',
   'plugins/alexavoix/core/php/alexavoixDefs.php' => __DIR__ . '/../core/php/alexavoixDefs.php',
+  'plugins/alexavoix/core/php/alexavoixWidget.php' => __DIR__ . '/../core/php/alexavoixWidget.php',
 );
 foreach ($files as $to => $from) {
   @mkdir(dirname($root . '/' . $to), 0777, true);
@@ -211,6 +212,21 @@ check('cron30 refreshes the volumes once connected', end($calls)[1] == '/volumes
 
 alexavoix::$transport = function () { throw new Exception('Session Amazon non connectée (login)'); };
 check('daemon errors reach the scenario', throws(function () use ($salon) { $salon->getCmd('action', 'speak')->execute(array('message' => 'x')); }) == 'Session Amazon non connectée (login)');
+
+
+// Widget body (pure).
+check('widget date today', alexavoixWidget::when('2026-12-14 07:00', '2026-12-14') === '07:00');
+check('widget date other day', alexavoixWidget::when('2026-12-15 18:30', '2026-12-14') === 'mar. 15/12 18:30');
+check('widget date other text kept', alexavoixWidget::when('dans 5 min', '2026-12-14') === 'dans 5 min');
+$wcmds = array('speak' => array('id' => 11, 'value' => ''), 'announcement' => array('id' => 12, 'value' => ''),
+  'volume' => array('id' => 13, 'value' => ''), 'volumeinfo' => array('id' => 14, 'value' => 40),
+  'interactioninfo' => array('id' => 15, 'value' => '<b>quelle heure'));
+$wh = alexavoixWidget::html($wcmds);
+check('widget speak and announce buttons', strpos($wh, 'data-av-say="11"') !== false && strpos($wh, 'data-av-say="12"') !== false);
+check('widget volume slider', strpos($wh, 'data-av-slider="13"') !== false && strpos($wh, 'value="40"') !== false);
+check('widget escapes values', strpos($wh, '&lt;b&gt;quelle heure') !== false && strpos($wh, '<b>quelle') === false);
+check('widget without player on a plain Echo', strpos($wh, 'av-player') === false);
+check('group widget hides last dialogue', strpos(alexavoixWidget::html($wcmds, true), 'av-last') === false);
 
 echo "\n" . ($fails ? "$fails test(s) FAILED\n" : "All tests passed\n");
 exit($fails ? 1 : 0);

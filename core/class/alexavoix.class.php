@@ -18,6 +18,7 @@
 
 require_once __DIR__ . '/../../../../core/php/core.inc.php';
 require_once __DIR__ . '/../php/alexavoixDefs.php';
+require_once __DIR__ . '/../php/alexavoixWidget.php';
 
 class alexavoix extends eqLogic {
 
@@ -477,6 +478,26 @@ class alexavoix extends eqLogic {
   }
 
   /*     * ************************ Equipment ************************** */
+
+  // Echo widget (speak / announce field, player, volume, next alarms); smart home devices keep the standard display.
+  public function toHtml($_version = 'dashboard') {
+    if ($this->isSmarthome() || !$this->getConfiguration('widget', 1)) {
+      return parent::toHtml($_version);
+    }
+    $replace = $this->preToHtml($_version);
+    if (!is_array($replace)) {
+      return $replace;
+    }
+    $cmds = array();
+    foreach ($this->getCmd() as $cmd) {
+      $cmds[$cmd->getLogicalId()] = array('id' => $cmd->getId(), 'value' => $cmd->getType() == 'info' ? $cmd->execCmd() : '');
+    }
+    $online = $this->getCmd('info', 'onLine');
+    $replace['#online_id#'] = is_object($online) ? $online->getId() : '';
+    $replace['#online#'] = is_object($online) && !$online->execCmd() ? '0' : '1';
+    $replace['#alexavoix#'] = alexavoixWidget::html($cmds, (bool) $this->getConfiguration('group', 0));
+    return $this->postToHtml($_version, template_replace($replace, getTemplate('core', jeedom::versionAlias($_version), 'alexavoix', 'alexavoix')));
+  }
 
   // Creates the missing commands for the capabilities of the Echo; existing commands keep the user's settings.
   public function postSave() {

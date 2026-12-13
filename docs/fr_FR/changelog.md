@@ -1,5 +1,11 @@
 # Changelog Alexa Voix
 
+## 2026-12-13 (3)
+
+- Nouveau widget pour chaque Echo : message avec les boutons Parler et Annoncer, lecteur, volume, prochaines alarmes,
+  Ne pas déranger, dernier dialogue.
+- Documentation : différence entre parler, annoncer et notifier.
+
 ## 2026-12-13 (2)
 
 - Groupes d'enceintes (multiroom) : parole, annonce, sons et volume sur chaque Echo du groupe.
