@@ -40,16 +40,21 @@ test('parseArgs', () => {
     assert.deepStrictEqual(lib.parseArgs(['--port', '1', '--apikey=a=b', '--flag', '--x', 'y']), { port: '1', apikey: 'a=b', flag: '1', x: 'y' });
 });
 
-test('speakingDevices keeps TTS devices only, sorted by name', () => {
+test('speakingDevices keeps speakers only, sorted by name', () => {
     const list = lib.speakingDevices({
         S2: { serialNumber: 'S2', accountName: 'Salon', deviceFamily: 'ECHO', deviceType: 'T', capabilities: ['TTS', 'VOLUME_SETTING'], online: true },
         S1: { serialNumber: 'S1', accountName: 'Cuisine', deviceFamily: 'KNIGHT', capabilities: ['TTS'], online: false },
         P: { serialNumber: 'P', accountName: 'Téléphone de Sylvain', deviceFamily: 'VOX', capabilities: [] },
         G: { serialNumber: 'G', accountName: 'Groupe', deviceFamily: 'WHA' },
+        // Real Echo lists rarely contain 'TTS'.
+        E: { serialNumber: 'E', accountName: 'Bureau', deviceFamily: 'ECHO', capabilities: ['MICROPHONE', 'FAR_FIELD_WAKE_WORD', 'VOLUME_SETTING', 'AUDIO_PLAYER'] },
+        A: { serialNumber: 'A', accountName: 'Appli', deviceFamily: 'VOX', capabilities: ['MICROPHONE', 'VOLUME_SETTING'] },
+        L: { serialNumber: 'L', accountName: 'Lampe', deviceFamily: 'UNKNOWN', capabilities: ['CHANGE_NAME'] },
     });
-    assert.deepStrictEqual(list.map((d) => d.serial), ['S1', 'S2']);
-    assert.strictEqual(list[0].online, false);
-    assert.strictEqual(list[1].family, 'ECHO');
+    assert.deepStrictEqual(list.map((d) => d.serial), ['E', 'S1', 'S2']);
+    assert.strictEqual(list[0].music, true);
+    assert.strictEqual(list[1].online, false);
+    assert.strictEqual(list[2].family, 'ECHO');
 });
 
 test('redact hides tokens and cookies', () => {

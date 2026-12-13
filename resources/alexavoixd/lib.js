@@ -66,9 +66,15 @@ function parseVolume(value) {
 // Devices that can speak (Echo, Echo Dot, Echo Show, Echo Studio...) and speaker groups (multiroom, family WHA,
 // spoken through their members), sorted by name.
 // music / alarms / reminders: the device supports the music player, alarms and timers, reminders.
+const SPEAKER_CAPS = ['TTS', 'FAR_FIELD_WAKE_WORD', 'MICROPHONE', 'VOLUME_SETTING'];
+
 function speakingDevices(serialNumbers) {
     const all = serialNumbers || {};
-    const speaks = (d) => d && d.serialNumber && Array.isArray(d.capabilities) && d.capabilities.includes('TTS');
+    // Echo devices rarely declare 'TTS': any wake word, microphone or volume capability counts. The Alexa app on
+    // phones (VOX) and groups (WHA) are not speakers themselves.
+    const speaks = (d) => d && d.serialNumber && Array.isArray(d.capabilities)
+        && !['VOX', 'WHA'].includes(d.deviceFamily)
+        && SPEAKER_CAPS.some((c) => d.capabilities.includes(c));
     return Object.values(all)
         .filter((d) => speaks(d) || (d && d.serialNumber && d.deviceFamily === 'WHA' && Array.isArray(d.clusterMembers)
             && d.clusterMembers.some((m) => speaks(all[m]))))

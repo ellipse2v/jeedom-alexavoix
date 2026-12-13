@@ -308,7 +308,13 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
     function reloadDevices() {
         if (state.state !== 'ok') return Promise.reject(httpError(503, 'Session Amazon non connectée (' + state.state + ')'));
         return new Promise((resolve) => {
-            alexa.initDeviceState(() => resolve(devices()));
+            alexa.initDeviceState(() => {
+                const all = Object.values(alexa.serialNumbers || {});
+                const list = devices();
+                log.info('Amazon devices: ' + all.length + ', speakers kept: ' + list.length
+                    + ' (' + all.map((d) => (d.accountName || d.serialNumber) + ' [' + (d.deviceFamily || '?') + ']').join(', ') + ')');
+                resolve(list);
+            });
         });
     }
 
