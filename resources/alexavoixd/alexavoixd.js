@@ -7,9 +7,13 @@
 //   GET  /devices    speaking devices (reloaded from Amazon)
 //   GET  /volumes    { serial: volume }
 //   GET  /routines   [{id, name}] routines of the Alexa app
+//   GET  /sounds     [{id, name}] Amazon sound library
+//   GET  /smarthome  devices connected to Alexa (plugs, lights, sensors...)
+//   POST /smarthome/state  {ids: [applianceId]} -> {applianceId: {power, brightness, ...}}
+//   POST /smarthome/action {id, action, value?}
 //   POST /action     {serial, action, text?, volume?, value?, when?}, see ACTIONS
 // daemon -> Jeedom: POST JSON to <callback>?apikey=..., events "state", "devices", "volume", "player",
-//   "notifications", "routines".
+//   "notifications", "routines", "sounds", "status" (do not disturb, Bluetooth), "activity" (last dialogue).
 // While connected, the player of each music device is read every minute and the alarms, reminders and timers every
 // 5 minutes; only changes are posted.
 //
@@ -127,15 +131,31 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         return v === null ? [] : [alexa.createSequenceNode('volume', v, serial)];
     }
 
+    // Echo devices behind a serial: the members of a speaker group, or the device itself.
+    function targets(serial) {
+        const d = devices().find((x) => x.serial === serial);
+        return d && d.group && d.members.length ? d.members : [serial];
+    }
+
+    // One node running build(member) (a list of nodes, in sequence) on every member at the same time.
+    function onMembers(serial, build) {
+        const branches = targets(serial).map((m) => {
+            const nodes = build(m);
+            return nodes.length === 1 ? nodes[0] : { '@type': 'com.amazon.alexa.behaviors.model.SerialNode', name: null, nodesToExecute: nodes };
+        });
+        return branches.length === 1 ? branches[0] : { '@type': 'com.amazon.alexa.behaviors.model.ParallelNode', name: null, nodesToExecute: branches };
+    }
+
     function requireText(text) {
         const clean = lib.cleanText(text);
         if (clean === '') throw httpError(400, 'Message vide');
         return clean;
     }
 
-    // Sends the nodes after the optional volume, and reports the new volume to Jeedom.
-    async function withVolume(serial, volume, nodes) {
-        await sendNodes(serial, volumeNodes(serial, volume).concat(nodes));
+    // Runs build(member) after the optional volume on the device or on every member of a group, and reports the
+    // new volume to Jeedom.
+    async function withVolume(serial, volume, build) {
+        await sendNodes(targets(serial)[0], [onMembers(serial, (m) => volumeNodes(m, volume).concat(build(m)))]);
         const v = lib.parseVolume(volume);
         if (v !== null) notify({ event: 'volume', serial, volume: v });
     }
@@ -188,23 +208,36 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         speak: (b) => {
             const parts = lib.splitSpeech(b.text);
             if (parts.length === 0) throw httpError(400, 'Message vide');
-            return withVolume(b.serial, b.volume, parts.map((p) => alexa.createSequenceNode('speak', p, b.serial)));
+            return withVolume(b.serial, b.volume, (m) => parts.map((p) => alexa.createSequenceNode('speak', p, m)));
         },
-        announce: (b) => withVolume(b.serial, b.volume, [announcementNode(requireText(b.text), b.serial)]),
+        announce: async (b) => {
+            const text = requireText(b.text);
+            const members = targets(b.serial);
+            const v = lib.parseVolume(b.volume);
+            const nodes = v === null ? [] : [onMembers(b.serial, (m) => volumeNodes(m, v))];
+            await sendNodes(members[0], nodes.concat([announcementNode(text, members.length > 1 ? members : members[0])]));
+            if (v !== null) notify({ event: 'volume', serial: b.serial, volume: v });
+        },
         ssml: (b) => {
             const text = String(b.text || '').trim();
-            return withVolume(b.serial, b.volume, [alexa.createSequenceNode('ssml', text.startsWith('<speak>') ? text : '<speak>' + text + '</speak>', b.serial)]);
+            const ssml = text.startsWith('<speak>') ? text : '<speak>' + text + '</speak>';
+            return withVolume(b.serial, b.volume, (m) => [alexa.createSequenceNode('ssml', ssml, m)]);
         },
-        textCommand: (b) => withVolume(b.serial, b.volume, [alexa.createSequenceNode('textCommand', requireText(b.text), b.serial)]),
+        textCommand: (b) => withVolume(b.serial, b.volume, (m) => [alexa.createSequenceNode('textCommand', requireText(b.text), m)]),
+        sound: (b) => {
+            const id = String(b.value || '').trim();
+            if (id === '') throw httpError(400, 'Aucun son choisi');
+            return withVolume(b.serial, b.volume, (m) => [alexa.createSequenceNode('sound', id, m)]);
+        },
         announceAll: (b) => {
-            const all = devices().map((d) => d.serial);
+            const all = devices().filter((d) => !d.group).map((d) => d.serial);
             return sendNodes(b.serial, [announcementNode(requireText(b.text), all)]);
         },
         push: (b) => sendNodes(b.serial, [alexa.createSequenceNode('notification', { title: ANNOUNCE_TITLE, text: requireText(b.text) }, b.serial)]),
         volume: (b) => {
             const v = lib.parseVolume(b.volume);
             if (v === null) throw httpError(400, 'Volume invalide : ' + b.volume);
-            return withVolume(b.serial, v, []);
+            return withVolume(b.serial, v, () => []);
         },
         play: (b) => media(b.serial, 'play'),
         pause: (b) => media(b.serial, 'pause'),
@@ -228,7 +261,7 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             if (routines.length === 0) await loadRoutines();
             const r = routines.find((x) => x.automationId === b.value);
             if (!r) throw httpError(404, 'Routine inconnue : ' + b.value + ' (synchronisez les appareils)');
-            await call('executeAutomationRoutine', b.serial, r);
+            await call('executeAutomationRoutine', targets(b.serial)[0], r);
         },
         reminder: (b) => createNotification(b.serial, 'Reminder', requireText(b.text), b.when),
         alarm: (b) => createNotification(b.serial, 'Alarm', null, b.when),
@@ -239,6 +272,24 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             for (const n of list) await call('deleteNotification', n);
             setTimer(() => pollNotifications().catch(() => {}), 3000);
             return { deleted: list.length };
+        },
+        dnd: async (b) => {
+            await call('setDoNotDisturb', b.serial, b.value === 'on' || b.value === true);
+            setTimer(() => pollStatus().catch(() => {}), 2000);
+        },
+        btConnect: async (b) => {
+            const address = String(b.value || '').trim();
+            if (address === '') throw httpError(400, 'Aucun appareil Bluetooth choisi');
+            await call('connectBluetooth', b.serial, address);
+            setTimer(() => pollStatus().catch(() => {}), 5000);
+        },
+        btDisconnect: async (b) => {
+            const bt = lib.bluetoothBySerial(await call('getBluetooth', false))[b.serial];
+            const connected = bt && bt.paired.find((d) => d.name === bt.connected);
+            if (!connected) return { disconnected: 0 };
+            await call('disconnectBluetooth', b.serial, connected.id);
+            setTimer(() => pollStatus().catch(() => {}), 3000);
+            return { disconnected: 1 };
         },
     };
 
@@ -294,6 +345,80 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         }
     }
 
+    let lastStatus = '';
+    async function pollStatus() {
+        const list = devices().filter((d) => !d.group);
+        const dnd = lib.dndBySerial(await call('getDoNotDisturb'));
+        const bt = list.some((d) => d.bluetooth) ? lib.bluetoothBySerial(await call('getBluetooth', false)) : {};
+        const status = {};
+        for (const d of list) {
+            status[d.serial] = { dndinfo: dnd[d.serial] !== undefined ? dnd[d.serial] : 0 };
+            if (d.bluetooth) {
+                status[d.serial].bluetoothDevice = bt[d.serial] ? bt[d.serial].connected : '';
+                status[d.serial].paired = bt[d.serial] ? bt[d.serial].paired : [];
+            }
+        }
+        const json = JSON.stringify(status);
+        if (json !== lastStatus) {
+            lastStatus = json;
+            notify({ event: 'status', devices: status });
+        }
+    }
+
+    let sounds = [];
+    async function loadSounds() {
+        sounds = lib.soundList(await call('getRoutineSoundList'));
+        notify({ event: 'sounds', sounds });
+        return sounds;
+    }
+
+    // Real time events of Amazon (push connection): last dialogue, volume and player changes.
+    let pushStarted = false;
+    function startPush() {
+        if (pushStarted || !options.activity) return;
+        pushStarted = true;
+        alexa.on('ws-device-activity', (a) => {
+            const act = lib.parseActivity(a);
+            if (act) notify(Object.assign({ event: 'activity' }, act));
+        });
+        alexa.on('ws-volume-change', (e) => {
+            if (e && e.deviceSerialNumber && typeof e.volume === 'number') notify({ event: 'volume', serial: e.deviceSerialNumber, volume: e.volume });
+        });
+        for (const ev of ['ws-audio-player-state-change', 'ws-media-change']) {
+            alexa.on(ev, (e) => { if (e && e.deviceSerialNumber) refreshPlayerSoon(e.deviceSerialNumber); });
+        }
+        alexa.on('ws-connect', () => log.info('Real time connection to Amazon open'));
+        alexa.on('ws-disconnect', (retries, msg) => log.info('Real time connection to Amazon closed: ' + (msg || '')));
+        try {
+            alexa.initPushConnection();
+        } catch (e) {
+            log.warning('Real time connection: ' + e.message);
+        }
+    }
+
+    // --- Smart home devices connected to Alexa
+    async function smarthomeList() {
+        if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+        return lib.smarthomeDevices(await call('getSmarthomeDevicesV2'));
+    }
+
+    async function smarthomeState(body) {
+        if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+        const ids = (body && Array.isArray(body.ids) ? body.ids : []).filter((x) => typeof x === 'string' && x);
+        if (ids.length === 0) return {};
+        return lib.smarthomeStates(await call('querySmarthomeDevices', ids, 'APPLIANCE'));
+    }
+
+    async function smarthomeAction(body) {
+        if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+        const params = lib.smarthomeParameters(body && body.action, body && body.value);
+        if (!body || !body.id || !params) throw httpError(400, 'Action invalide : ' + (body && body.action) + ' ' + (body && body.value !== undefined ? body.value : ''));
+        const res = await call('executeSmarthomeDeviceAction', body.id, params);
+        const err = res && Array.isArray(res.errors) && res.errors[0];
+        if (err) throw httpError(502, 'Amazon : ' + (err.code || 'erreur') + (err.message ? ' (' + err.message + ')' : ''));
+        return {};
+    }
+
     let polling = false;
     function startPolling() {
         if (polling) return;
@@ -305,13 +430,17 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             }
         };
         const notifications = () => {
-            if (state.state === 'ok') pollNotifications().catch((e) => log.debug('Notifications: ' + e.message));
+            if (state.state !== 'ok') return;
+            pollNotifications().catch((e) => log.debug('Notifications: ' + e.message));
+            pollStatus().catch((e) => log.debug('Status: ' + e.message));
         };
         setRepeat(players, PLAYER_POLL);
         setRepeat(notifications, NOTIFICATIONS_POLL);
         players();
         notifications();
         loadRoutines().catch((e) => log.warning('Routines: ' + e.message));
+        loadSounds().catch((e) => log.warning('Sounds: ' + e.message));
+        startPush();
     }
 
     async function handle(method, url, body) {
@@ -323,6 +452,12 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             case 'GET /routines':
                 if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
                 return loadRoutines();
+            case 'GET /sounds':
+                if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+                return loadSounds();
+            case 'GET /smarthome': return smarthomeList();
+            case 'POST /smarthome/state': return smarthomeState(body);
+            case 'POST /smarthome/action': return smarthomeAction(body);
             case 'POST /action': return action(body);
             default: throw httpError(404, 'Route inconnue : ' + route);
         }
@@ -409,6 +544,7 @@ function main() {
         log,
         store: fileStore(path.join(args.datadir, 'cookie.json'), log),
         options: {
+            activity: args.activity !== '0',
             alexa: {
                 amazonPage: amazon,
                 alexaServiceHost: args.servicehost || 'alexa.' + amazon,
@@ -422,7 +558,8 @@ function main() {
                 formerDataStorePath: path.join(args.datadir, 'formerDataStore.json'),
                 bluetooth: false,
                 useWsMqtt: false,
-                usePushConnection: false,
+                usePushConnection: false, // started by the daemon once connected (startPush)
+                autoQueryActivityOnTrigger: args.activity !== '0',
             },
         },
     });

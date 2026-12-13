@@ -20,6 +20,12 @@ register_shutdown_function(function () use ($root) {
   exec('rm -rf ' . escapeshellarg($root));
 });
 
+// Jeedom interactions: one interaction known
+class interactQuery {
+  public static function recognize($q) { return $q === 'quelle température au salon' ? new stdClass() : null; }
+  public static function tryToReply($q) { return array('reply' => 'Il fait 21 degrés'); }
+}
+
 $fails = 0;
 function check($label, $ok) {
   global $fails;
@@ -46,7 +52,18 @@ check('every command has an open source icon', count(array_filter($defs, functio
 $plain = array_column(alexavoixDefs::commandsFor(array()), 'logicalId');
 $full = array_column(alexavoixDefs::commandsFor(array('music' => 1, 'alarms' => 1, 'reminders' => 1)), 'logicalId');
 check('an Echo without player gets no music commands', !in_array('play', $plain) && in_array('speak', $plain) && in_array('routine', $plain));
+$fullCaps = array('music' => 1, 'alarms' => 1, 'reminders' => 1, 'bluetooth' => 1);
+$full = array_column(alexavoixDefs::commandsFor($fullCaps), 'logicalId');
 check('an Echo with every capability gets every command', count($full) == count($defs));
+$groupCmds = array_column(alexavoixDefs::commandsFor(array('music' => 1, 'group' => 1)), 'logicalId');
+check('a speaker group has speech and music but no dialogue nor do not disturb', in_array('speak', $groupCmds) && in_array('play', $groupCmds) && !in_array('interactioninfo', $groupCmds) && !in_array('dndon', $groupCmds));
+check('sound select', alexavoixDefs::actionBody('sound', 'S1', array('select' => 'amzn1.sound.lion')) == array('serial' => 'S1', 'action' => 'sound', 'value' => 'amzn1.sound.lion'));
+check('do not disturb on', alexavoixDefs::actionBody('dndon', 'S1', array()) == array('serial' => 'S1', 'action' => 'dnd', 'value' => 'on'));
+check('bluetooth connect', alexavoixDefs::actionBody('btconnect', 'S1', array('select' => 'AA:BB')) == array('serial' => 'S1', 'action' => 'btConnect', 'value' => 'AA:BB'));
+$sh = array_column(alexavoixDefs::smarthomeCommands(array('turnOn', 'turnOff', 'setBrightness')), 'logicalId');
+check('smart home commands from the actions', $sh == array('turnOn', 'turnOff', 'setBrightness', 'refresh'));
+check('smart home body', alexavoixDefs::smarthomeBody('setBrightness', 'e1', array('slider' => '40')) == array('id' => 'e1', 'action' => 'setBrightness', 'value' => 40.0));
+check('smart home refresh has no body', alexavoixDefs::smarthomeBody('refresh', 'e1', array()) === null);
 
 // --- Request bodies
 check('speak body', alexavoixDefs::actionBody('speak', 'S1', array('message' => ' Bonjour ', 'title' => '')) == array('serial' => 'S1', 'action' => 'speak', 'text' => 'Bonjour'));
@@ -83,7 +100,7 @@ $other->setName('Salon');
 $other->save();
 
 $devices = array(
-  array('serial' => 'S1', 'name' => 'Salon', 'family' => 'ECHO', 'type' => 'A3S5', 'online' => true, 'music' => true, 'alarms' => true, 'reminders' => true),
+  array('serial' => 'S1', 'name' => 'Salon', 'family' => 'ECHO', 'type' => 'A3S5', 'online' => true, 'music' => true, 'alarms' => true, 'reminders' => true, 'bluetooth' => true),
   array('serial' => 'S2', 'name' => 'Cuisine', 'family' => 'KNIGHT', 'type' => 'A4', 'online' => false, 'music' => false, 'alarms' => false, 'reminders' => false),
 );
 alexavoix::handleEvent(array('event' => 'devices', 'devices' => $devices));
@@ -95,7 +112,11 @@ check('device configuration stored', $salon->getConfiguration('family') == 'ECHO
 $cuisine = eqLogic::byLogicalId('S2', 'alexavoix');
 $countCmds = function ($eq) { return count(array_filter(cmd::$all, function ($c) use ($eq) { return $c->getEqLogic_id() == $eq->getId(); })); };
 check('all commands created for a full Echo', $countCmds($salon) == count($defs));
+alexavoix::handleEvent(array('event' => 'devices', 'devices' => array(array('serial' => 'G', 'name' => 'Partout', 'family' => 'WHA', 'online' => true, 'group' => true, 'members' => array('S1', 'S2'), 'music' => true))));
+$groupEq = eqLogic::byLogicalId('G', 'alexavoix');
+check('speaker group equipment', $groupEq->getConfiguration('group') == 1 && $groupEq->getConfiguration('members') == 'S1,S2' && $countCmds($groupEq) == count($groupCmds));
 check('fewer commands for a basic Echo', $countCmds($cuisine) == count($plain) && !is_object($cuisine->getCmd('action', 'play')));
+$cmdsBefore = count(cmd::$all);
 check('slider linked to its state', $salon->getCmd('action', 'volume')->getValue() == $salon->getCmd('info', 'volumeinfo')->getId());
 check('online state', $salon->getCmd('info', 'onLine')->value === 1 && $cuisine->getCmd('info', 'onLine')->value === 0);
 check('radio list', $salon->getCmd('action', 'radio')->getConfiguration('listValue') === alexavoixDefs::RADIOS);
@@ -104,8 +125,8 @@ check('message placeholders', $salon->getCmd('action', 'speak')->getDisplay('tit
 $salon->setName('Echo du salon');
 $salon->save();
 alexavoix::handleEvent(array('event' => 'devices', 'devices' => $devices));
-check('second sync creates nothing and keeps the user name', count(eqLogic::byType('alexavoix')) == 2 && $salon->getName() == 'Echo du salon');
-check('commands not duplicated', count(cmd::$all) == count($defs) + count($plain));
+check('second sync creates nothing and keeps the user name', count(eqLogic::byType('alexavoix')) == 3 && $salon->getName() == 'Echo du salon');
+check('commands not duplicated', count(cmd::$all) == $cmdsBefore);
 alexavoix::handleEvent(array('event' => 'volume', 'serial' => 'S1', 'volume' => 35));
 check('volume event updates the state', $salon->getCmd('info', 'volumeinfo')->value === 35);
 alexavoix::handleEvent(array('event' => 'player', 'serial' => 'S1', 'player' => array('state' => 'PLAYING', 'title' => 'Get Lucky', 'subText1' => 'Daft Punk', 'repeat' => 1, 'unknownInfo' => 'x')));
@@ -116,6 +137,12 @@ alexavoix::handleEvent(array('event' => 'notifications', 'devices' => array('S1'
 check('notifications event', $salon->getCmd('info', 'whennextalarminfo')->value === '2026-12-14 07:00' && $salon->getCmd('info', 'whennextreminderlabelinfo')->value === 'Poubelles');
 alexavoix::handleEvent(array('event' => 'routines', 'routines' => array(array('id' => 'r1', 'name' => 'Bonne nuit'))));
 check('routines event fills the select of every Echo', $salon->getCmd('action', 'routine')->getConfiguration('listValue') === 'r1|Bonne nuit' && $cuisine->getCmd('action', 'routine')->getConfiguration('listValue') === 'r1|Bonne nuit');
+alexavoix::handleEvent(array('event' => 'sounds', 'sounds' => array(array('id' => 'amzn1.sound.lion', 'name' => 'Lion'))));
+check('sounds event fills the sound select', $salon->getCmd('action', 'sound')->getConfiguration('listValue') === 'amzn1.sound.lion|Lion');
+alexavoix::handleEvent(array('event' => 'status', 'devices' => array('S1' => array('dndinfo' => 1, 'bluetoothDevice' => 'Casque', 'paired' => array(array('id' => 'AA:BB', 'name' => 'Casque'))), 'S2' => array('dndinfo' => 0))));
+check('status event: do not disturb and Bluetooth', $salon->getCmd('info', 'dndinfo')->value === 1 && $salon->getCmd('info', 'bluetoothDevice')->value === 'Casque' && $salon->getCmd('action', 'btconnect')->getConfiguration('listValue') === 'AA:BB|Casque');
+alexavoix::handleEvent(array('event' => 'activity', 'serial' => 'S1', 'summary' => 'quelle température au salon', 'response' => 'Désolé'));
+check('activity event fills the last dialogue', $salon->getCmd('info', 'interactioninfo')->value === 'quelle température au salon' && $salon->getCmd('info', 'alexaresponse')->value === 'Désolé');
 alexavoix::handleEvent(array('event' => 'volume', 'serial' => 'UNKNOWN', 'volume' => 35));
 alexavoix::handleEvent(null);
 check('unknown device and empty events ignored', true);
@@ -138,9 +165,41 @@ check('routine sent', end($calls) == array('POST', '/action', array('serial' => 
 $salon->getCmd('action', 'volume')->execute(array('slider' => 30));
 check('volume sent', end($calls) == array('POST', '/action', array('serial' => 'S1', 'action' => 'volume', 'volume' => 30)));
 $salon->getCmd('action', 'refresh')->execute(array());
-check('refresh syncs devices, volumes and routines', array_column(array_slice($calls, -3), 1) == array('/devices', '/volumes', '/routines'));
+check('refresh syncs devices, volumes, routines and sounds', array_column(array_slice($calls, -4), 1) == array('/devices', '/volumes', '/routines', '/sounds'));
 check('volumes stored', $cuisine->getCmd('info', 'volumeinfo')->value === 55);
 check('routines stored', $cuisine->getCmd('action', 'routine')->getConfiguration('listValue') === 'r2|Départ');
+
+// Jeedom interactions answered on the Echo, only when one matches
+config::save('interactions', 1, 'alexavoix');
+alexavoix::handleEvent(array('event' => 'activity', 'serial' => 'S1', 'summary' => 'quelle température au salon', 'response' => ''));
+check('matching interaction spoken on the Echo', end($calls) == array('POST', '/action', array('serial' => 'S1', 'action' => 'speak', 'text' => 'Il fait 21 degrés')));
+$n = count($calls);
+alexavoix::handleEvent(array('event' => 'activity', 'serial' => 'S1', 'summary' => 'mets de la musique', 'response' => ''));
+check('no interaction, nothing spoken', count($calls) == $n);
+config::save('interactions', 0, 'alexavoix');
+
+// Smart home devices connected to Alexa
+$shCalls = array();
+alexavoix::$transport = function ($method, $path, $body) use (&$shCalls) {
+  $shCalls[] = array($method, $path, $body);
+  if ($path == '/smarthome') return array(array('id' => 'e1', 'applianceId' => 'SKILL_a1', 'name' => 'Prise NOUS', 'category' => 'SMARTPLUG', 'manufacturer' => 'NOUS', 'actions' => array('turnOn', 'turnOff', 'setBrightness')));
+  if ($path == '/smarthome/state') return array('SKILL_a1' => array('power' => 1, 'brightness' => 30, 'unknown' => 5));
+  return array();
+};
+check('import creates one equipment', alexavoix::importSmarthome() === 1 && alexavoix::importSmarthome() === 0);
+$plug = eqLogic::byLogicalId('sh_SKILL_a1', 'alexavoix');
+check('imported device is disabled until the user enables it', $plug->getIsEnable() === 0 && $plug->isSmarthome());
+check('smart home commands created', is_object($plug->getCmd('action', 'turnOn')) && is_object($plug->getCmd('action', 'setBrightness')) && !is_object($plug->getCmd('action', 'speak')));
+$plug->getCmd('action', 'turnOff')->execute(array());
+check('smart home action sent then state read', $shCalls[count($shCalls) - 2] == array('POST', '/smarthome/action', array('id' => 'e1', 'action' => 'turnOff')) && end($shCalls)[1] == '/smarthome/state');
+check('infos created on first value', $plug->getCmd('info', 'power')->value === 1 && $plug->getCmd('info', 'brightness')->value === 30 && !is_object($plug->getCmd('info', 'unknown')));
+check('slider linked once its info exists', $plug->getCmd('action', 'setBrightness')->getValue() == $plug->getCmd('info', 'brightness')->getId());
+alexavoix::$transport = function ($method, $path, $body) use (&$calls, $devices) {
+  $calls[] = array($method, $path, $body);
+  if ($path == '/volumes') return array();
+  if ($path == '/smarthome/state') return array();
+  return array();
+};
 
 config::save('daemon_state', 'login', 'alexavoix');
 $n = count($calls);

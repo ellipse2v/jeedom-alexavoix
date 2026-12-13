@@ -35,11 +35,16 @@ Jeedom calls `http://127.0.0.1:<port>` (default 55066) with the header `X-Apikey
 | `GET /devices` | | speaking devices `[{serial, name, family, type, online}]` |
 | `GET /volumes` | | `{serial: volume}` |
 | `GET /routines` | | `[{id, name}]` |
-| `POST /action` | `{serial, action, text?, volume?, value?, when?}` | actions: `speak`, `announce`, `ssml`, `textCommand`, `announceAll`, `push`, `volume`, `play`, `pause`, `next`, `previous`, `forward`, `rewind`, `repeat`, `shuffle`, `radio`, `music`, `routine`, `reminder`, `alarm`, `deleteAlarms` |
+| `GET /sounds` | | `[{id, name}]` Amazon sound library |
+| `GET /smarthome` | | smart home devices connected to Alexa `[{id, applianceId, name, category, manufacturer, actions}]` |
+| `POST /smarthome/state` | `{ids: [applianceId]}` | `{applianceId: {power, brightness, percentage, temperature, targetSetpoint, detection, reachable, range}}` |
+| `POST /smarthome/action` | `{id, action, value?}` | `turnOn`, `turnOff`, `setBrightness`, `setPercentage`, `setTargetTemperature` |
+| `POST /action` | `{serial, action, text?, volume?, value?, when?}` | actions: `speak`, `announce`, `ssml`, `textCommand`, `announceAll`, `push`, `volume`, `play`, `pause`, `next`, `previous`, `forward`, `rewind`, `repeat`, `shuffle`, `radio`, `music`, `routine`, `reminder`, `alarm`, `deleteAlarms`, `sound`, `dnd`, `btConnect`, `btDisconnect`. On a speaker group (WHA) speech, sounds and volume run on every member |
 
-The daemon posts `{"event": "state" | "devices" | "volume" | "player" | "notifications" | "routines", ...}` to
+The daemon posts `{"event": "state" | "devices" | "volume" | "player" | "notifications" | "routines" | "sounds" | "status" | "activity", ...}` to
 `core/php/jeeAlexavoix.php`. While connected it reads the player of each music device every minute and the alarms,
-reminders and timers every 5 minutes, and posts only changes.
+reminders, timers, do not disturb and Bluetooth every 5 minutes, and posts only changes. With `--activity 1` it also
+opens the Amazon push connection (last dialogue, volume and player changes in real time).
 
 ## Tests
 
