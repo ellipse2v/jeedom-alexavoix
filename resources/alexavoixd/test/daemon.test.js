@@ -40,16 +40,21 @@ test('parseArgs', () => {
     assert.deepStrictEqual(lib.parseArgs(['--port', '1', '--apikey=a=b', '--flag', '--x', 'y']), { port: '1', apikey: 'a=b', flag: '1', x: 'y' });
 });
 
-test('speakingDevices keeps TTS devices only, sorted by name', () => {
+test('speakingDevices keeps speakers only, sorted by name', () => {
     const list = lib.speakingDevices({
         S2: { serialNumber: 'S2', accountName: 'Salon', deviceFamily: 'ECHO', deviceType: 'T', capabilities: ['TTS', 'VOLUME_SETTING'], online: true },
         S1: { serialNumber: 'S1', accountName: 'Cuisine', deviceFamily: 'KNIGHT', capabilities: ['TTS'], online: false },
         P: { serialNumber: 'P', accountName: 'Téléphone de Sylvain', deviceFamily: 'VOX', capabilities: [] },
         G: { serialNumber: 'G', accountName: 'Groupe', deviceFamily: 'WHA' },
+        // Real Echo lists rarely contain 'TTS'.
+        E: { serialNumber: 'E', accountName: 'Bureau', deviceFamily: 'ECHO', capabilities: ['MICROPHONE', 'FAR_FIELD_WAKE_WORD', 'VOLUME_SETTING', 'AUDIO_PLAYER'] },
+        A: { serialNumber: 'A', accountName: 'Appli', deviceFamily: 'VOX', capabilities: ['MICROPHONE', 'VOLUME_SETTING'] },
+        L: { serialNumber: 'L', accountName: 'Lampe', deviceFamily: 'UNKNOWN', capabilities: ['CHANGE_NAME'] },
     });
-    assert.deepStrictEqual(list.map((d) => d.serial), ['S1', 'S2']);
-    assert.strictEqual(list[0].online, false);
-    assert.strictEqual(list[1].family, 'ECHO');
+    assert.deepStrictEqual(list.map((d) => d.serial), ['E', 'S1', 'S2']);
+    assert.strictEqual(list[0].music, true);
+    assert.strictEqual(list[1].online, false);
+    assert.strictEqual(list[2].family, 'ECHO');
 });
 
 test('redact hides tokens and cookies', () => {
@@ -69,9 +74,23 @@ test('volumesBySerial', () => {
 function fakeAlexa() {
     const fake = {
         serialNumbers: {
-            S1: { serialNumber: 'S1', accountName: 'Salon', capabilities: ['TTS', 'AUDIO_PLAYER', 'TIMERS_AND_ALARMS', 'REMINDERS'] },
+            S1: { serialNumber: 'S1', accountName: 'Salon', capabilities: ['TTS', 'AUDIO_PLAYER', 'TIMERS_AND_ALARMS', 'REMINDERS', 'PAIR_BT_SINK'] },
             S2: { serialNumber: 'S2', accountName: 'Cuisine', capabilities: ['TTS'] },
         },
+        on(ev, fn) { this.handlers[ev] = fn; },
+        initPushConnection() { this.pushStarted = true; },
+        getDoNotDisturb(cb) { cb(null, { doNotDisturbDeviceStatusList: [{ deviceSerialNumber: 'S1', enabled: true }] }); },
+        getBluetooth(cached, cb) { cb(null, { bluetoothStates: [{ deviceSerialNumber: 'S1', pairedDeviceList: [{ address: 'AA:BB', friendlyName: 'Casque', connected: true }, { address: 'CC:DD', friendlyName: 'Enceinte' }] }] }); },
+        getRoutineSoundList(cb) { cb(null, [{ id: 'amzn1.sound.lion', displayName: 'Lion', availability: 'AVAILABLE' }]); },
+        setDoNotDisturb(serial, on, cb) { this.commands.push([serial, 'dnd', on]); cb(null); },
+        connectBluetooth(serial, address, cb) { this.commands.push([serial, 'btconnect', address]); cb(null); },
+        disconnectBluetooth(serial, address, cb) { this.commands.push([serial, 'btdisconnect', address]); cb(null); },
+        getSmarthomeDevicesV2(cb) { cb(null, [
+            { friendlyName: 'Prise NOUS', displayCategories: { primary: { value: 'SMARTPLUG' } }, legacyAppliance: { entityId: 'e1', applianceId: 'SKILL_a1', actions: ['turnOn', 'turnOff'], manufacturerName: 'NOUS' } },
+            { friendlyName: 'Echo Salon', legacyAppliance: { entityId: 'e2', applianceId: 'AAA_echo', alexaDeviceIdentifierList: [{ dmsDeviceSerialNumber: 'S1' }] } },
+        ]); },
+        querySmarthomeDevices(ids, type, cb) { this.queried = ids; cb(null, { deviceStates: [{ entity: { entityId: 'SKILL_a1' }, capabilityStates: ['{"namespace":"Alexa.PowerController","name":"powerState","value":"ON"}'] }] }); },
+        executeSmarthomeDeviceAction(id, params, cb) { this.commands.push([id, 'sh', params]); cb(null, { controlResponses: [{ code: 'SUCCESS' }], errors: [] }); },
         sent: [],
         commands: [],
         notifications: [],
@@ -79,7 +98,6 @@ function fakeAlexa() {
         validated: [],
         handlers: {},
         initCallback: null,
-        on(ev, fn) { this.handlers[ev] = fn; },
         init(opts, cb) { this.opts = opts; this.initCallback = cb; },
         find(s) { return this.serialNumbers[s]; },
         createSequenceNode(command, value, serial) {
@@ -115,7 +133,7 @@ function setup(saved = null) {
     const log = { debug() {}, info() {}, warning() {}, error() {} };
     const daemon = createDaemon({
         alexa,
-        options: { alexa: { amazonPage: 'amazon.fr' } },
+        options: { activity: true, alexa: { amazonPage: 'amazon.fr' } },
         notify: (e) => events.push(e),
         store: { load: () => saved, save: (d) => stored.push(d) },
         log,
@@ -244,6 +262,81 @@ test('reminders, alarms and next notifications', async () => {
     assert.strictEqual(alexa.notifications.pop().type, 'Alarm');
     await assert.rejects(act(daemon, { serial: 'S1', action: 'alarm', when: 'demain' }), /Heure invalide/);
     assert.deepStrictEqual(await act(daemon, { serial: 'S1', action: 'deleteAlarms' }), { deleted: 1 });
+});
+
+test('speaker groups speak through their members', async () => {
+    const { alexa, daemon, events } = setup();
+    alexa.serialNumbers.G = { serialNumber: 'G', accountName: 'Partout', deviceFamily: 'WHA', clusterMembers: ['S1', 'S2', 'X'], capabilities: ['AUDIO_PLAYER'] };
+    alexa.initCallback();
+    const g = events.find((e) => e.event === 'devices').devices.find((d) => d.serial === 'G');
+    assert.deepStrictEqual([g.group, g.members, g.alarms, g.music], [true, ['S1', 'S2'], false, true]);
+
+    await act(daemon, { serial: 'G', action: 'speak', text: 'Bonjour', volume: 50 });
+    const p = alexa.sent.pop();
+    assert.strictEqual(p.serial, 'S1');
+    const par = p.seq.sequence.startNode;
+    assert.strictEqual(par['@type'], 'com.amazon.alexa.behaviors.model.ParallelNode');
+    assert.deepStrictEqual(par.nodesToExecute.map((n) => n.nodesToExecute.map((x) => [x.type, x.serial])), [[['volume', 'S1'], ['speak', 'S1']], [['volume', 'S2'], ['speak', 'S2']]]);
+
+    alexa.createSequenceNode = (command, value, target) => ({ type: command, operationPayload: { content: [{ display: {} }] }, target });
+    await act(daemon, { serial: 'G', action: 'announce', text: 'A table' });
+    assert.deepStrictEqual(alexa.sent.pop().seq.sequence.startNode.target, ['S1', 'S2']);
+    await act(daemon, { serial: 'S1', action: 'announceAll', text: 'x' });
+    assert.deepStrictEqual(alexa.sent.pop().seq.sequence.startNode.target, ['S2', 'S1'], 'groups are not targets of a general announcement');
+});
+
+test('sounds, do not disturb, Bluetooth and last dialogue', async () => {
+    const { alexa, daemon, events } = setup();
+    alexa.initCallback();
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(events.find((e) => e.event === 'sounds').sounds, [{ id: 'amzn1.sound.lion', name: 'Lion' }]);
+    assert.deepStrictEqual(events.find((e) => e.event === 'status').devices, {
+        S1: { dndinfo: 1, bluetoothDevice: 'Casque', paired: [{ id: 'AA:BB', name: 'Casque' }, { id: 'CC:DD', name: 'Enceinte' }] },
+        S2: { dndinfo: 0 },
+    });
+    await act(daemon, { serial: 'S1', action: 'sound', value: 'amzn1.sound.lion' });
+    assert.deepStrictEqual(alexa.sent.pop().seq.sequence.startNode, { type: 'sound', value: 'amzn1.sound.lion', serial: 'S1' });
+    await act(daemon, { serial: 'S1', action: 'dnd', value: 'on' });
+    await act(daemon, { serial: 'S1', action: 'btConnect', value: 'CC:DD' });
+    assert.deepStrictEqual(await act(daemon, { serial: 'S1', action: 'btDisconnect' }), { disconnected: 1 });
+    assert.deepStrictEqual(alexa.commands.slice(-3), [['S1', 'dnd', true], ['S1', 'btconnect', 'CC:DD'], ['S1', 'btdisconnect', 'AA:BB']]);
+
+    assert.ok(alexa.pushStarted);
+    events.length = 0;
+    alexa.handlers['ws-device-activity']({ deviceSerialNumber: 'S1', description: { summary: 'allume la lumière' }, alexaResponse: 'D\'accord', data: { utteranceType: 'GENERAL' } });
+    alexa.handlers['ws-device-activity']({ deviceSerialNumber: 'S1', description: { summary: 'alexa' }, data: { utteranceType: 'WAKE_WORD_ONLY' } });
+    alexa.handlers['ws-volume-change']({ deviceSerialNumber: 'S1', volume: 42 });
+    assert.deepStrictEqual(events, [
+        { event: 'activity', serial: 'S1', summary: 'allume la lumière', response: "D'accord" },
+        { event: 'volume', serial: 'S1', volume: 42 },
+    ]);
+});
+
+test('smart home devices', async () => {
+    const { alexa, daemon } = setup();
+    alexa.initCallback();
+    assert.deepStrictEqual(await daemon.handle('GET', '/smarthome', {}), [{ id: 'e1', applianceId: 'SKILL_a1', name: 'Prise NOUS', category: 'SMARTPLUG', manufacturer: 'NOUS', actions: ['turnOn', 'turnOff'] }]);
+    assert.deepStrictEqual(await daemon.handle('POST', '/smarthome/state', { ids: ['SKILL_a1'] }), { SKILL_a1: { power: 1 } });
+    await daemon.handle('POST', '/smarthome/action', { id: 'e1', action: 'turnOff' });
+    assert.deepStrictEqual(alexa.commands.pop(), ['e1', 'sh', { action: 'turnOff' }]);
+    await assert.rejects(daemon.handle('POST', '/smarthome/action', { id: 'e1', action: 'setBrightness', value: 150 }), (e) => e.statusCode === 400);
+    alexa.executeSmarthomeDeviceAction = (id, p, cb) => cb(null, { errors: [{ code: 'ENDPOINT_UNREACHABLE' }] });
+    await assert.rejects(daemon.handle('POST', '/smarthome/action', { id: 'e1', action: 'turnOn' }), /ENDPOINT_UNREACHABLE/);
+});
+
+test('smarthome helpers', () => {
+    assert.deepStrictEqual(lib.smarthomeParameters('setBrightness', '42.4'), { action: 'setBrightness', brightness: '42' });
+    assert.deepStrictEqual(lib.smarthomeParameters('setTargetTemperature', 19.5), { action: 'setTargetTemperature', 'targetTemperature.value': '19.5', 'targetTemperature.scale': 'celsius' });
+    assert.strictEqual(lib.smarthomeParameters('setTargetTemperature', 50), null);
+    assert.strictEqual(lib.smarthomeParameters('selfDestruct'), null);
+    const st = lib.smarthomeStates({ deviceStates: [{ entity: { entityId: 'a' }, capabilityStates: [
+        '{"namespace":"Alexa.TemperatureSensor","name":"temperature","value":{"value":21.5,"scale":"CELSIUS"}}',
+        '{"namespace":"Alexa.ContactSensor","name":"detectionState","value":"NOT_DETECTED"}',
+        '{"namespace":"Alexa.EndpointHealth","name":"connectivity","value":{"value":"OK"}}',
+        'not json',
+    ] }] });
+    assert.deepStrictEqual(st, { a: { temperature: 21.5, detection: 0, reachable: 1 } });
+    assert.strictEqual(lib.parseActivity({ deviceSerialNumber: 'S', description: { summary: '  ' } }), null);
 });
 
 test('errors', async () => {

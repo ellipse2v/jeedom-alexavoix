@@ -41,6 +41,11 @@ try {
     ajax::success(alexavoix::syncDevices());
   }
 
+  // Creates disabled equipments for the smart home devices connected to Alexa
+  if (init('action') == 'importSmarthome') {
+    ajax::success(alexavoix::importSmarthome());
+  }
+
   // Forgets the Amazon session and restarts the daemon (new login needed)
   if (init('action') == 'resetLogin') {
     alexavoix::resetLogin();

@@ -54,6 +54,19 @@ class alexavoixDefs {
         'isVisible' => 0, 'display' => $noTitle + array('message_placeholder' => 'Notification sur le téléphone (application Alexa)')),
       array('logicalId' => 'routine', 'name' => 'Lancer une routine', 'type' => 'action', 'subType' => 'select', 'action' => 'routine', 'input' => 'select',
         'listValue' => ''),
+      array('logicalId' => 'sound', 'name' => 'Jouer un son', 'type' => 'action', 'subType' => 'select', 'action' => 'sound', 'input' => 'select',
+        'listValue' => ''),
+      // Last dialogue (real time connection)
+      array('logicalId' => 'interactioninfo', 'name' => 'Dernier dialogue avec Alexa', 'type' => 'info', 'subType' => 'string', 'nogroup' => true),
+      array('logicalId' => 'alexaresponse', 'name' => 'Dernière réponse d\'Alexa', 'type' => 'info', 'subType' => 'string', 'nogroup' => true, 'isVisible' => 0),
+      // Do not disturb and Bluetooth
+      array('logicalId' => 'dndinfo', 'name' => 'Ne pas déranger', 'type' => 'info', 'subType' => 'binary', 'nogroup' => true, 'isVisible' => 0),
+      array('logicalId' => 'dndon', 'name' => 'Ne pas déranger On', 'type' => 'action', 'subType' => 'other', 'action' => 'dnd', 'const' => 'on', 'nogroup' => true, 'isVisible' => 0),
+      array('logicalId' => 'dndoff', 'name' => 'Ne pas déranger Off', 'type' => 'action', 'subType' => 'other', 'action' => 'dnd', 'const' => 'off', 'nogroup' => true, 'isVisible' => 0),
+      array('logicalId' => 'bluetoothDevice', 'name' => 'Est connecté en Bluetooth', 'type' => 'info', 'subType' => 'string', 'cap' => 'bluetooth', 'isVisible' => 0),
+      array('logicalId' => 'btconnect', 'name' => 'Connecter en Bluetooth', 'type' => 'action', 'subType' => 'select', 'action' => 'btConnect', 'input' => 'select', 'cap' => 'bluetooth',
+        'listValue' => '', 'isVisible' => 0),
+      array('logicalId' => 'btdisconnect', 'name' => 'Déconnecter le Bluetooth', 'type' => 'action', 'subType' => 'other', 'action' => 'btDisconnect', 'cap' => 'bluetooth', 'isVisible' => 0),
       // Volume
       array('logicalId' => 'volumeinfo', 'name' => 'Volume Info', 'type' => 'info', 'subType' => 'numeric', 'unite' => '%', 'isVisible' => 0),
       array('logicalId' => 'volume', 'name' => 'Volume', 'type' => 'action', 'subType' => 'slider', 'action' => 'volume', 'input' => 'slider',
@@ -116,6 +129,9 @@ class alexavoixDefs {
     'whennexttimerinfo' => 'fas fa-stopwatch', 'alarm' => 'fas fa-bell', 'deleteallalarms' => 'fas fa-bell-slash',
     'whennextreminderinfo' => 'fas fa-calendar-check', 'whennextreminderlabelinfo' => 'fas fa-sticky-note',
     'reminder' => 'fas fa-calendar-plus', 'refresh' => 'fas fa-sync',
+    'sound' => 'fas fa-drum', 'interactioninfo' => 'fas fa-comments', 'alexaresponse' => 'fas fa-reply',
+    'dndinfo' => 'fas fa-moon', 'dndon' => 'fas fa-moon', 'dndoff' => 'far fa-moon',
+    'bluetoothDevice' => 'fas fa-headphones-alt', 'btconnect' => 'fas fa-link', 'btdisconnect' => 'fas fa-unlink',
   );
 
   public static function command($logicalId) {
@@ -127,11 +143,69 @@ class alexavoixDefs {
     return null;
   }
 
-  // Commands an Echo gets from its capabilities, e.g. array('music' => true, 'alarms' => false, 'reminders' => true).
+  // Commands an Echo gets from its capabilities, e.g. array('music' => true, 'alarms' => false, 'group' => false).
+  // A speaker group (group = true) has no 'nogroup' command.
   public static function commandsFor(array $caps) {
     return array_values(array_filter(self::commands(), function ($def) use ($caps) {
+      if (!empty($caps['group']) && !empty($def['nogroup'])) {
+        return false;
+      }
       return !isset($def['cap']) || !empty($caps[$def['cap']]);
     }));
+  }
+
+  /* ---------------- Smart home devices connected to Alexa ---------------- */
+
+  // Infos of a smart home device, created when Amazon first reports the value (key of the daemon => command).
+  const SMARTHOME_INFOS = array(
+    'power' => array('name' => 'Etat', 'subType' => 'binary', 'icon' => 'fas fa-power-off'),
+    'brightness' => array('name' => 'Luminosité', 'subType' => 'numeric', 'unite' => '%', 'icon' => 'fas fa-sun'),
+    'percentage' => array('name' => 'Pourcentage', 'subType' => 'numeric', 'unite' => '%', 'icon' => 'fas fa-percent'),
+    'temperature' => array('name' => 'Température', 'subType' => 'numeric', 'unite' => '°C', 'icon' => 'fas fa-thermometer-half'),
+    'targetSetpoint' => array('name' => 'Consigne', 'subType' => 'numeric', 'unite' => '°C', 'icon' => 'fas fa-thermometer-three-quarters'),
+    'detection' => array('name' => 'Détection', 'subType' => 'binary', 'icon' => 'fas fa-eye'),
+    'reachable' => array('name' => 'Joignable', 'subType' => 'binary', 'icon' => 'fas fa-wifi'),
+    'range' => array('name' => 'Valeur', 'subType' => 'numeric', 'icon' => 'fas fa-tachometer-alt'),
+  );
+
+  // Action commands of a smart home device from the actions Amazon lists for it.
+  public static function smarthomeCommands(array $actions) {
+    $defs = array();
+    if (in_array('turnOn', $actions)) {
+      $defs[] = array('logicalId' => 'turnOn', 'name' => 'Allumer', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-toggle-on');
+    }
+    if (in_array('turnOff', $actions)) {
+      $defs[] = array('logicalId' => 'turnOff', 'name' => 'Eteindre', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-toggle-off');
+    }
+    if (in_array('setBrightness', $actions)) {
+      $defs[] = array('logicalId' => 'setBrightness', 'name' => 'Régler la luminosité', 'type' => 'action', 'subType' => 'slider', 'link' => 'brightness',
+        'minValue' => 0, 'maxValue' => 100, 'icon' => 'fas fa-sun');
+    }
+    if (in_array('setPercentage', $actions)) {
+      $defs[] = array('logicalId' => 'setPercentage', 'name' => 'Régler le pourcentage', 'type' => 'action', 'subType' => 'slider', 'link' => 'percentage',
+        'minValue' => 0, 'maxValue' => 100, 'icon' => 'fas fa-percent');
+    }
+    if (in_array('setTargetTemperature', $actions)) {
+      $defs[] = array('logicalId' => 'setTargetTemperature', 'name' => 'Régler la consigne', 'type' => 'action', 'subType' => 'slider', 'link' => 'targetSetpoint',
+        'minValue' => 5, 'maxValue' => 30, 'icon' => 'fas fa-thermometer-three-quarters');
+    }
+    $defs[] = array('logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-sync');
+    return $defs;
+  }
+
+  // Daemon request body (POST /smarthome/action) of a smart home action; null when nothing is sent.
+  public static function smarthomeBody($logicalId, $entityId, array $options) {
+    if (in_array($logicalId, array('turnOn', 'turnOff'), true)) {
+      return array('id' => $entityId, 'action' => $logicalId);
+    }
+    if (in_array($logicalId, array('setBrightness', 'setPercentage', 'setTargetTemperature'), true)) {
+      $v = isset($options['slider']) ? $options['slider'] : null;
+      if (!is_numeric($v)) {
+        throw new Exception('Valeur invalide : ' . $v);
+      }
+      return array('id' => $entityId, 'action' => $logicalId, 'value' => (float) $v);
+    }
+    return null;
   }
 
   // Daemon request body (POST /action) of an action command, from the Jeedom options; null when nothing is sent.

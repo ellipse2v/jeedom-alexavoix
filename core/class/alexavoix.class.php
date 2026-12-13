@@ -21,6 +21,8 @@ require_once __DIR__ . '/../php/alexavoixDefs.php';
 
 class alexavoix extends eqLogic {
 
+  const CAPS = array('music', 'alarms', 'reminders', 'bluetooth', 'group');
+
   // Replaces the HTTP call to the daemon in tests: function ($method, $path, $body) returning the result.
   public static $transport = null;
 
@@ -84,6 +86,7 @@ class alexavoix extends eqLogic {
       '--proxyip' => self::proxyIp(),
       '--proxyport' => (int) config::byKey('proxy_port', __CLASS__, alexavoixDefs::PROXY_PORT),
       '--amazon' => alexavoixDefs::amazonDomain(config::byKey('amazon_domain', __CLASS__, 'amazon.fr')),
+      '--activity' => config::byKey('activity', __CLASS__, 1) ? 1 : 0,
       '--loglevel' => self::daemonLogLevel(),
       '--pid' => self::pidFile(),
     );
@@ -198,6 +201,65 @@ class alexavoix extends eqLogic {
       case 'routines':
         self::updateRoutines(isset($data['routines']) && is_array($data['routines']) ? $data['routines'] : array());
         break;
+      case 'sounds':
+        self::updateListValue('sound', alexavoixDefs::listValue(isset($data['sounds']) && is_array($data['sounds']) ? $data['sounds'] : array()));
+        break;
+      case 'status':
+        foreach (isset($data['devices']) && is_array($data['devices']) ? $data['devices'] : array() as $serial => $infos) {
+          $eq = eqLogic::byLogicalId((string) $serial, __CLASS__);
+          if (!is_object($eq) || !is_array($infos)) {
+            continue;
+          }
+          if (isset($infos['paired']) && is_array($infos['paired'])) {
+            $eq->setCmdListValue('btconnect', alexavoixDefs::listValue($infos['paired']));
+            unset($infos['paired']);
+          }
+          $eq->updateInfos($infos);
+        }
+        break;
+      case 'activity':
+        $eq = eqLogic::byLogicalId((string) $data['serial'], __CLASS__);
+        if (is_object($eq)) {
+          $eq->updateInfos(array('interactioninfo' => (string) $data['summary'], 'alexaresponse' => (string) ($data['response'] ?? '')));
+          if (config::byKey('interactions', __CLASS__, 0)) {
+            $eq->replyWithInteraction((string) $data['summary']);
+          }
+        }
+        break;
+    }
+  }
+
+  // Answers a sentence said to an Echo with the Jeedom interactions, only when an interaction matches it.
+  public function replyWithInteraction($sentence) {
+    if ($sentence === '' || !class_exists('interactQuery') || !is_object(interactQuery::recognize($sentence))) {
+      return;
+    }
+    $result = interactQuery::tryToReply($sentence);
+    $reply = trim(is_array($result) && isset($result['reply']) ? (string) $result['reply'] : '');
+    if ($reply === '') {
+      return;
+    }
+    log::add(__CLASS__, 'info', $this->getHumanName() . ' interaction « ' . $sentence . ' » : ' . $reply);
+    try {
+      self::daemonRequest('POST', '/action', array('serial' => $this->getLogicalId(), 'action' => 'speak', 'text' => $reply));
+    } catch (Exception $e) {
+      log::add(__CLASS__, 'warning', 'Réponse de l\'interaction : ' . $e->getMessage());
+    }
+  }
+
+  // Sets the choices of a select command of this equipment.
+  public function setCmdListValue($logicalId, $list) {
+    $cmd = $this->getCmd('action', $logicalId);
+    if (is_object($cmd) && $cmd->getConfiguration('listValue') !== $list) {
+      $cmd->setConfiguration('listValue', $list);
+      $cmd->save();
+    }
+  }
+
+  // Sets the choices of a select command on every Echo.
+  public static function updateListValue($logicalId, $list) {
+    foreach (eqLogic::byType(__CLASS__) as $eq) {
+      $eq->setCmdListValue($logicalId, $list);
     }
   }
 
@@ -213,14 +275,7 @@ class alexavoix extends eqLogic {
 
   // Choices of the "Lancer une routine" command of every Echo.
   public static function updateRoutines(array $routines) {
-    $list = alexavoixDefs::listValue($routines);
-    foreach (eqLogic::byType(__CLASS__) as $eq) {
-      $cmd = $eq->getCmd('action', 'routine');
-      if (is_object($cmd) && $cmd->getConfiguration('listValue') !== $list) {
-        $cmd->setConfiguration('listValue', $list);
-        $cmd->save();
-      }
-    }
+    self::updateListValue('routine', alexavoixDefs::listValue($routines));
   }
 
   // Creates an equipment for each new device, updates the others. Returns the number of created equipments.
@@ -238,7 +293,7 @@ class alexavoix extends eqLogic {
         $eq->setIsEnable(1);
         $eq->setIsVisible(1);
         $eq->setName($device['name']);
-        foreach (array('music', 'alarms', 'reminders') as $cap) {
+        foreach (alexavoix::CAPS as $cap) {
           $eq->setConfiguration($cap, empty($device[$cap]) ? 0 : 1);
         }
         try {
@@ -254,9 +309,10 @@ class alexavoix extends eqLogic {
       $eq->setConfiguration('device_name', $device['name']);
       $eq->setConfiguration('family', $device['family'] ?? '');
       $eq->setConfiguration('type', $device['type'] ?? '');
-      foreach (array('music', 'alarms', 'reminders') as $cap) {
+      foreach (alexavoix::CAPS as $cap) {
         $eq->setConfiguration($cap, empty($device[$cap]) ? 0 : 1);
       }
+      $eq->setConfiguration('members', isset($device['members']) && is_array($device['members']) ? implode(',', $device['members']) : '');
       $eq->save();
       $eq->checkAndUpdateCmd('onLine', empty($device['online']) ? 0 : 1);
     }
@@ -268,8 +324,9 @@ class alexavoix extends eqLogic {
     self::refreshVolumes();
     try {
       self::updateRoutines(self::daemonRequest('GET', '/routines'));
+      self::updateListValue('sound', alexavoixDefs::listValue(self::daemonRequest('GET', '/sounds')));
     } catch (Exception $e) {
-      log::add(__CLASS__, 'warning', 'Routines : ' . $e->getMessage());
+      log::add(__CLASS__, 'warning', 'Routines et sons : ' . $e->getMessage());
     }
     return $created;
   }
@@ -294,6 +351,118 @@ class alexavoix extends eqLogic {
     }
   }
 
+  /*     * ************** Smart home devices connected to Alexa ************* */
+
+  public function isSmarthome() {
+    return $this->getConfiguration('kind') === 'smarthome';
+  }
+
+  // Creates an equipment, disabled, for each smart home device not imported yet. Returns the number created.
+  public static function importSmarthome() {
+    $created = 0;
+    foreach (self::daemonRequest('GET', '/smarthome') as $device) {
+      $logicalId = 'sh_' . $device['applianceId'];
+      if (is_object(eqLogic::byLogicalId($logicalId, __CLASS__))) {
+        continue;
+      }
+      $eq = new alexavoix();
+      $eq->setEqType_name(__CLASS__);
+      $eq->setLogicalId($logicalId);
+      $eq->setIsEnable(0);
+      $eq->setIsVisible(1);
+      $eq->setName($device['name']);
+      $eq->setConfiguration('kind', 'smarthome');
+      $eq->setConfiguration('entityId', $device['id']);
+      $eq->setConfiguration('applianceId', $device['applianceId']);
+      $eq->setConfiguration('family', $device['category'] ?? '');
+      $eq->setConfiguration('manufacturer', $device['manufacturer'] ?? '');
+      $eq->setConfiguration('actions', implode(',', $device['actions'] ?? array()));
+      try {
+        $eq->save();
+      } catch (Exception $e) {
+        $eq->setName($device['name'] . ' (alexavoix)');
+        $eq->save();
+      }
+      $created++;
+    }
+    return $created;
+  }
+
+  // Reads the states of the given (or all enabled) smart home equipments.
+  public static function refreshSmarthome(array $eqs = null) {
+    if ($eqs === null) {
+      $eqs = array_filter(eqLogic::byType(__CLASS__, true), function ($eq) {
+        return $eq->isSmarthome();
+      });
+    }
+    $byAppliance = array();
+    foreach ($eqs as $eq) {
+      $byAppliance[$eq->getConfiguration('applianceId')] = $eq;
+    }
+    if (count($byAppliance) == 0) {
+      return;
+    }
+    $states = self::daemonRequest('POST', '/smarthome/state', array('ids' => array_keys($byAppliance)));
+    foreach ($states as $applianceId => $values) {
+      if (isset($byAppliance[$applianceId]) && is_array($values)) {
+        $byAppliance[$applianceId]->updateSmarthomeInfos($values);
+      }
+    }
+  }
+
+  // Sets the infos of a smart home equipment, creating those Amazon reports for the first time.
+  public function updateSmarthomeInfos(array $values) {
+    foreach ($values as $key => $value) {
+      if (!isset(alexavoixDefs::SMARTHOME_INFOS[$key])) {
+        continue;
+      }
+      $cmd = $this->getCmd('info', $key);
+      if (!is_object($cmd)) {
+        $def = alexavoixDefs::SMARTHOME_INFOS[$key];
+        $cmd = new alexavoixCmd();
+        $cmd->setLogicalId($key);
+        $cmd->setEqLogic_id($this->getId());
+        $cmd->setName($def['name']);
+        $cmd->setType('info');
+        $cmd->setSubType($def['subType']);
+        $cmd->setIsVisible(1);
+        if (isset($def['unite'])) {
+          $cmd->setUnite($def['unite']);
+        }
+        $cmd->setDisplay('icon', '<i class="' . $def['icon'] . '"></i>');
+        $cmd->save();
+        $this->linkSmarthomeSliders();
+      }
+      $this->checkAndUpdateCmd($key, $value);
+    }
+  }
+
+  // Links each slider to the info it sets, once that info exists.
+  private function linkSmarthomeSliders() {
+    foreach (alexavoixDefs::smarthomeCommands(explode(',', $this->getConfiguration('actions', ''))) as $def) {
+      if (!isset($def['link'])) {
+        continue;
+      }
+      $cmd = $this->getCmd('action', $def['logicalId']);
+      $info = $this->getCmd('info', $def['link']);
+      if (is_object($cmd) && is_object($info) && $cmd->getValue() != $info->getId()) {
+        $cmd->setValue($info->getId());
+        $cmd->save();
+      }
+    }
+  }
+
+  public static function cron5() {
+    if (config::byKey('daemon_state', __CLASS__) != 'ok') {
+      return;
+    }
+    try {
+      self::refreshSmarthome();
+    } catch (Exception $e) {
+      log::add(__CLASS__, 'debug', 'Appareils connectés : ' . $e->getMessage());
+    }
+  }
+
   // Forgets the Amazon session: a new login through the proxy is needed.
   public static function resetLogin() {
     self::deamon_stop();
@@ -311,13 +480,18 @@ class alexavoix extends eqLogic {
 
   // Creates the missing commands for the capabilities of the Echo; existing commands keep the user's settings.
   public function postSave() {
-    $caps = array();
-    foreach (array('music', 'alarms', 'reminders') as $cap) {
-      $caps[$cap] = $this->getConfiguration($cap, 0);
+    if ($this->isSmarthome()) {
+      $defs = alexavoixDefs::smarthomeCommands(explode(',', $this->getConfiguration('actions', '')));
+    } else {
+      $caps = array();
+      foreach (self::CAPS as $cap) {
+        $caps[$cap] = $this->getConfiguration($cap, 0);
+      }
+      $defs = alexavoixDefs::commandsFor($caps);
     }
     $order = 0;
     $byLogical = array();
-    foreach (alexavoixDefs::commandsFor($caps) as $def) {
+    foreach ($defs as $def) {
       $cmd = $this->getCmd(null, $def['logicalId']);
       if (!is_object($cmd)) {
         $cmd = new alexavoixCmd();
@@ -345,8 +519,11 @@ class alexavoix extends eqLogic {
           $cmd->setDisplay($k, $v);
         }
       }
-      if (isset($def['link']) && isset($byLogical[$def['link']])) {
-        $cmd->setValue($byLogical[$def['link']]->getId());
+      if (isset($def['link'])) {
+        $info = isset($byLogical[$def['link']]) ? $byLogical[$def['link']] : $this->getCmd('info', $def['link']);
+        if (is_object($info)) {
+          $cmd->setValue($info->getId());
+        }
       }
       $cmd->save();
       $byLogical[$def['logicalId']] = $cmd;
@@ -359,6 +536,16 @@ class alexavoixCmd extends cmd {
 
   public function execute($_options = array()) {
     $eq = $this->getEqLogic();
+    if ($eq->isSmarthome()) {
+      $body = alexavoixDefs::smarthomeBody($this->getLogicalId(), $eq->getConfiguration('entityId'), is_array($_options) ? $_options : array());
+      if ($body !== null) {
+        log::add('alexavoix', 'debug', $eq->getHumanName() . ' ' . json_encode($body));
+        alexavoix::daemonRequest('POST', '/smarthome/action', $body);
+        sleep(1);
+      }
+      alexavoix::refreshSmarthome(array($eq));
+      return;
+    }
     if ($this->getLogicalId() == 'refresh') {
       alexavoix::syncDevices();
       return;

@@ -1,5 +1,13 @@
 # Changelog Alexa Voix
 
+## 2026-12-13 (2)
+
+- Groupes d'enceintes (multiroom) : parole, annonce, sons et volume sur chaque Echo du groupe.
+- Dernier dialogue avec Alexa (connexion temps réel) et réponse par les interactions Jeedom.
+- Sons de la bibliothèque d'Amazon, Ne pas déranger, Bluetooth.
+- Import des appareils connectés à Alexa (prises, lumières, thermostats, capteurs).
+- Correction : la synchronisation trouvait 0 appareil (les Echo ne déclarent pas tous la capacité TTS).
+
 ## 2026-12-13
 
 - Première version, remplace Alexa-API et Alexa - Amazon Music : parole, annonces, SSML, commandes vocales, annonce

@@ -63,22 +63,151 @@ function parseVolume(value) {
     return v >= 0 && v <= 100 ? v : null;
 }
 
-// Devices that can speak (Echo, Echo Dot, Echo Show, Echo Studio...), sorted by name.
+// Devices that can speak (Echo, Echo Dot, Echo Show, Echo Studio...) and speaker groups (multiroom, family WHA,
+// spoken through their members), sorted by name.
 // music / alarms / reminders: the device supports the music player, alarms and timers, reminders.
+const SPEAKER_CAPS = ['TTS', 'FAR_FIELD_WAKE_WORD', 'MICROPHONE', 'VOLUME_SETTING'];
+
 function speakingDevices(serialNumbers) {
-    return Object.values(serialNumbers || {})
-        .filter((d) => d && d.serialNumber && Array.isArray(d.capabilities) && d.capabilities.includes('TTS'))
-        .map((d) => ({
-            serial: d.serialNumber,
-            name: d.accountName || d.serialNumber,
-            family: d.deviceFamily || '',
-            type: d.deviceType || '',
-            online: d.online !== false,
-            music: d.capabilities.includes('AUDIO_PLAYER'),
-            alarms: d.capabilities.includes('TIMERS_AND_ALARMS'),
-            reminders: d.capabilities.includes('REMINDERS'),
-        }))
+    const all = serialNumbers || {};
+    // Echo devices rarely declare 'TTS': any wake word, microphone or volume capability counts. The Alexa app on
+    // phones (VOX) and groups (WHA) are not speakers themselves.
+    const speaks = (d) => d && d.serialNumber && Array.isArray(d.capabilities)
+        && !['VOX', 'WHA'].includes(d.deviceFamily)
+        && SPEAKER_CAPS.some((c) => d.capabilities.includes(c));
+    return Object.values(all)
+        .filter((d) => speaks(d) || (d && d.serialNumber && d.deviceFamily === 'WHA' && Array.isArray(d.clusterMembers)
+            && d.clusterMembers.some((m) => speaks(all[m]))))
+        .map((d) => {
+            const caps = Array.isArray(d.capabilities) ? d.capabilities : [];
+            const group = d.deviceFamily === 'WHA';
+            return {
+                serial: d.serialNumber,
+                name: d.accountName || d.serialNumber,
+                family: d.deviceFamily || '',
+                type: d.deviceType || '',
+                online: d.online !== false,
+                group,
+                members: group ? d.clusterMembers.filter((m) => speaks(all[m])) : [],
+                music: caps.includes('AUDIO_PLAYER'),
+                alarms: !group && caps.includes('TIMERS_AND_ALARMS'),
+                reminders: !group && caps.includes('REMINDERS'),
+                bluetooth: !group && caps.includes('PAIR_BT_SINK'),
+            };
+        })
         .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Last dialogue of a device from a 'ws-device-activity' event; null for a wake word alone or an empty one.
+function parseActivity(a) {
+    if (!a || !a.deviceSerialNumber || (a.data && a.data.utteranceType === 'WAKE_WORD_ONLY')) return null;
+    const summary = cleanText(a.description && a.description.summary);
+    if (summary === '') return null;
+    return { serial: a.deviceSerialNumber, summary, response: cleanText(a.alexaResponse) };
+}
+
+// Amazon sound library: [{id, name}] from getRoutineSoundList.
+function soundList(answer) {
+    return (Array.isArray(answer) ? answer : [])
+        .filter((s) => s && s.id && s.availability !== 'UNAVAILABLE')
+        .map((s) => ({ id: s.id, name: s.displayName || s.id }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Do not disturb by serial (1/0) from getDoNotDisturb.
+function dndBySerial(answer) {
+    const result = {};
+    for (const s of (answer && Array.isArray(answer.doNotDisturbDeviceStatusList)) ? answer.doNotDisturbDeviceStatusList : []) {
+        if (s && s.deviceSerialNumber) result[s.deviceSerialNumber] = s.enabled ? 1 : 0;
+    }
+    return result;
+}
+
+// Bluetooth by serial: {connected: name of the connected device or '', paired: [{id: address, name}]}.
+function bluetoothBySerial(answer) {
+    const result = {};
+    for (const b of (answer && Array.isArray(answer.bluetoothStates)) ? answer.bluetoothStates : []) {
+        if (!b || !b.deviceSerialNumber) continue;
+        const paired = (Array.isArray(b.pairedDeviceList) ? b.pairedDeviceList : []).filter((d) => d && d.address);
+        const connected = paired.find((d) => d.connected);
+        result[b.deviceSerialNumber] = {
+            connected: connected ? (connected.friendlyName || connected.address) : '',
+            paired: paired.map((d) => ({ id: d.address, name: d.friendlyName || d.address })),
+        };
+    }
+    return result;
+}
+
+// Smart home devices connected to Alexa (plugs, lights, thermostats, sensors...), without the Echo devices themselves.
+// id = entityId (used to send actions), applianceId (used to read states).
+function smarthomeDevices(items) {
+    return (Array.isArray(items) ? items : [])
+        .map((e) => {
+            const a = (e && e.legacyAppliance) || {};
+            return {
+                id: a.entityId || (e && e.id) || '',
+                applianceId: a.applianceId || '',
+                name: (e && e.friendlyName) || a.friendlyName || '',
+                category: (e && e.displayCategories && e.displayCategories.primary && e.displayCategories.primary.value) || (a.applianceTypes || [])[0] || '',
+                manufacturer: a.manufacturerName || '',
+                actions: Array.isArray(a.actions) ? a.actions.filter((x) => typeof x === 'string') : [],
+                isEcho: (Array.isArray(a.alexaDeviceIdentifierList) && a.alexaDeviceIdentifierList.length > 0)
+                    || (a.applianceTypes || []).includes('ALEXA_VOICE_ENABLED'),
+            };
+        })
+        .filter((d) => d.id && d.applianceId && d.name && !d.isEcho)
+        .map(({ isEcho, ...d }) => d)
+        .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// States of smart home devices from querySmarthomeDevices, by applianceId: {power, brightness, percentage,
+// temperature, targetSetpoint, detection, reachable, range} (only the values the device reports).
+function smarthomeStates(answer) {
+    const result = {};
+    for (const st of (answer && Array.isArray(answer.deviceStates)) ? answer.deviceStates : []) {
+        const id = st && st.entity && st.entity.entityId;
+        if (!id) continue;
+        const values = {};
+        for (const raw of Array.isArray(st.capabilityStates) ? st.capabilityStates : []) {
+            let c;
+            try { c = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { continue; }
+            if (!c || !c.namespace) continue;
+            const v = c.value !== null && typeof c.value === 'object' && 'value' in c.value ? c.value.value : c.value;
+            switch (c.namespace + '.' + c.name) {
+                case 'Alexa.PowerController.powerState': values.power = v === 'ON' ? 1 : 0; break;
+                case 'Alexa.BrightnessController.brightness': values.brightness = Number(v); break;
+                case 'Alexa.PercentageController.percentage': values.percentage = Number(v); break;
+                case 'Alexa.TemperatureSensor.temperature': values.temperature = Number(v); break;
+                case 'Alexa.ThermostatController.targetSetpoint': values.targetSetpoint = Number(v); break;
+                case 'Alexa.ContactSensor.detectionState':
+                case 'Alexa.MotionSensor.detectionState': values.detection = v === 'DETECTED' ? 1 : 0; break;
+                case 'Alexa.EndpointHealth.connectivity': values.reachable = v === 'OK' ? 1 : 0; break;
+                case 'Alexa.RangeController.rangeValue': if (values.range === undefined) values.range = Number(v); break;
+                default: break;
+            }
+        }
+        result[id] = values;
+    }
+    return result;
+}
+
+// Parameters of a smart home action; null when the value is invalid.
+function smarthomeParameters(action, value) {
+    const n = Number(value);
+    switch (action) {
+        case 'turnOn':
+        case 'turnOff':
+            return { action };
+        case 'setBrightness':
+        case 'setPercentage':
+            if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+            return { action, [action === 'setBrightness' ? 'brightness' : 'percentage']: String(Math.round(n)) };
+        case 'setTargetTemperature':
+            if (!Number.isFinite(n) || n < 4 || n > 35) return null;
+            return { action, 'targetTemperature.value': n.toFixed(1), 'targetTemperature.scale': 'celsius' };
+        default:
+            return null;
+    }
 }
 
 // Player state from the answer of getPlayerInfo, with the info names of the plugin Alexa-API.
@@ -227,6 +356,13 @@ module.exports = {
     parseVolume,
     speakingDevices,
     parsePlayer,
+    parseActivity,
+    soundList,
+    dndBySerial,
+    bluetoothBySerial,
+    smarthomeDevices,
+    smarthomeStates,
+    smarthomeParameters,
     nextOccurrence,
     nextNotifications,
     parseWhen,

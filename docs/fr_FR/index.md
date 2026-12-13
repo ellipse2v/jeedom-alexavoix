@@ -68,6 +68,19 @@ Echo qui les gèrent.
 Les textes longs sont découpés en phrases de 250 caractères au plus (limite d'Alexa). Le volume passé dans le titre
 reste appliqué après le message.
 
+### Sons, dialogue, ne pas déranger, Bluetooth
+
+| Commande | Rôle |
+| --- | --- |
+| Jouer un son | Son de la bibliothèque d'Amazon (lion, sonnette, sirène…), liste relue à la synchronisation |
+| Dernier dialogue avec Alexa | Dernière phrase dite à cet Echo (connexion temps réel, voir plus bas) |
+| Dernière réponse d'Alexa | Ce qu'Alexa a répondu (masquée par défaut) |
+| Ne pas déranger, Ne pas déranger On / Off | Etat et réglage du mode Ne pas déranger (masquées par défaut) |
+| Est connecté en Bluetooth, Connecter en Bluetooth, Déconnecter le Bluetooth | Appareil Bluetooth connecté, connexion à un appareil déjà appairé (liste), déconnexion (Echo avec Bluetooth, masquées par défaut) |
+
+Pour jouer **votre propre son** (MP3 sur un NAS…), utilisez « Faire parler Alexa en SSML » avec la balise audio du
+SSML : Amazon n'accepte que des fichiers MP3 en HTTPS, avec un certificat valide, courts (240 s au plus) et à 48 kb/s.
+
 ### Volume
 
 | Commande | Rôle |
@@ -103,11 +116,40 @@ Exemple dans un scénario (bloc action) :
 - titre : `80`
 - message : `Intrusion détectée au rez-de-chaussée`
 
+### Groupes d'enceintes (multiroom)
+
+Les groupes créés dans l'application Alexa (« Partout », « Rez-de-chaussée »…) sont des équipements comme les Echo :
+« Faire parler Alexa », « Lancer une annonce », SSML, sons et volume s'appliquent à chaque Echo du groupe en même
+temps ; les commandes de musique pilotent la lecture multiroom.
+
+### Dernier dialogue et interactions Jeedom
+
+Avec l'option **Dernier dialogue en temps réel** (configuration du plugin, active par défaut), le plugin ouvre une
+connexion temps réel avec Amazon : chaque phrase dite à un Echo arrive dans « Dernier dialogue avec Alexa », ce qui
+peut déclencher un scénario (déclencheur sur la commande, puis condition sur sa valeur). Volume et lecteur sont aussi
+mis à jour aussitôt.
+
+Avec l'option **Répondre avec les interactions Jeedom**, quand la phrase correspond à une interaction Jeedom, l'Echo
+dit la réponse de l'interaction. Alexa répond d'abord elle-même (souvent « je ne sais pas ») : pour l'éviter, créez
+dans l'application Alexa une routine déclenchée par la même phrase, avec pour seule action « Attendre » quelques
+secondes.
+
+### Appareils connectés à Alexa
+
+Le bouton **Importer les appareils connectés à Alexa** (configuration du plugin) crée un équipement, **désactivé**, pour
+chaque appareil de la maison connectée d'Alexa : prises, ampoules, thermostats, capteurs (y compris ceux d'autres
+marques, comme NOUS ou Tapo). Activez ceux que vous voulez piloter depuis Jeedom. N'activez pas les équipements Jeedom
+que vous avez vous-même envoyés à Alexa (plugin Alexa officiel) : ce serait une boucle.
+
+Selon l'appareil : Allumer, Eteindre, Régler la luminosité, Régler le pourcentage, Régler la consigne, Rafraîchir, et
+les infos Etat, Luminosité, Pourcentage, Température, Consigne, Détection, Joignable, Valeur (créées quand Amazon envoie
+la valeur pour la première fois). Les états sont relus toutes les 5 minutes et après chaque action.
+
 ### Ce qui n'est pas repris
 
-Les widgets « Player » et « Playlist » d'Alexa-API, les boutons de volume fixe (0, 20, 40...), l'affichage de l'heure
-des Echo Dot, le dernier dialogue avec Alexa et le plugin Alexa Smarthome. Le curseur *Volume* et les infos du lecteur
-remplacent les premiers.
+Les widgets « Player » et « Playlist » d'Alexa-API, les boutons de volume fixe (0, 20, 40...) et l'affichage de l'heure
+des Echo Dot. Le curseur *Volume* et les infos du lecteur remplacent les premiers. Poser une question avec Alexa et
+récupérer la réponse (ASK) demanderait de publier une skill Amazon : non prévu.
 
 ## Passer du plugin Alexa-API à Alexa Voix
 
