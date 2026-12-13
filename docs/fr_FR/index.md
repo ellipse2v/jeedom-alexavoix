@@ -88,9 +88,16 @@ Jeedom y sont acceptés (`Il fait #[Maison][Météo][Température]# degrés`).
 
 ![Widget Alexa Voix](../images/widget.png)
 
-Chaque Echo a son widget : un champ de message avec les boutons **Parler** et **Annoncer**, le lecteur (pochette,
-titre, précédent / lecture / suivant), le volume, les prochaines alarmes et rappels, le mode Ne pas déranger (cliquez
-pour l'activer ou le couper) et la dernière phrase entendue. Décochez **Widget Alexa Voix** dans l'équipement pour
+Chaque Echo a son widget, qui suit le thème clair ou sombre de Jeedom :
+
+- en haut, ce qui sert tous les jours : le champ de message avec **Parler** (ou la touche Entrée) et **Annoncer**,
+  le lecteur (réduit à une ligne quand rien ne joue) et le volume ; après un envoi, le bouton affiche ✓ ou ✗ ;
+- **Plus**, replié : routines, radios et sons, chacun avec son bouton ▶ ;
+- en bas : prochaine alarme, minuteur et rappel, Ne pas déranger (cliquez pour changer) et la dernière phrase
+  entendue.
+
+La carte est grisée quand l'Echo est hors ligne. Les appareils connectés à Alexa ont une carte plus simple : bouton
+Allumé / Éteint, curseurs de luminosité ou de consigne, température. Décochez **Widget Alexa Voix** dans l'équipement pour
 revenir à l'affichage standard des commandes Jeedom.
 
 ### Sons, dialogue, ne pas déranger, Bluetooth

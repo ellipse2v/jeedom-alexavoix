@@ -58,18 +58,55 @@ class alexavoixWidget {
     return $days[$dow] . ' ' . (int) $m[3] . '/' . $m[2] . ' ' . $m[4];
   }
 
+  // "id|name;id|name" -> options of a <select>.
+  private static function options($list) {
+    $h = '';
+    foreach (explode(';', (string) $list) as $item) {
+      $parts = explode('|', $item, 2);
+      if (trim($parts[0]) === '') {
+        continue;
+      }
+      $h .= '<option value="' . self::e($parts[0]) . '">' . self::e(isset($parts[1]) ? $parts[1] : $parts[0]) . '</option>';
+    }
+    return $h;
+  }
+
+  private static function range(array $cmds, $action, $info, $min, $max, $step, $unit, $icon, $title) {
+    if (self::id($cmds, $action) === '') {
+      return '';
+    }
+    $v = self::val($cmds, $info);
+    $v = is_numeric($v) ? 0 + $v : $min;
+    return '<div class="av-range" title="' . self::e($title) . '"><i class="' . $icon . '"></i>'
+      . '<input type="range" min="' . $min . '" max="' . $max . '" step="' . $step . '" value="' . $v . '"'
+      . ' data-av-slider="' . self::e(self::id($cmds, $action)) . '" data-av-info="' . self::e(self::id($cmds, $info)) . '" data-av-kind="range">'
+      . '<span class="av-val" data-av-unit="' . self::e($unit) . '">' . $v . ' ' . self::e($unit) . '</span></div>';
+  }
+
+  private static function toggle(array $cmds, $info, $on, $off, $icon, $labelOn, $labelOff, $title, $class = '') {
+    if (self::id($cmds, $on) === '' || self::id($cmds, $off) === '') {
+      return '';
+    }
+    $isOn = in_array(self::val($cmds, $info), array('1', 'true'), true);
+    return '<button type="button" class="av-toggle ' . $class . ($isOn ? ' av-on' : '') . '" title="' . self::e($title) . '"'
+      . ' data-av-info="' . self::e(self::id($cmds, $info)) . '" data-av-kind="toggle"'
+      . ' data-av-on="' . self::e(self::id($cmds, $on)) . '" data-av-off="' . self::e(self::id($cmds, $off)) . '"'
+      . ' data-av-label-on="' . self::e($labelOn) . '" data-av-label-off="' . self::e($labelOff) . '">'
+      . '<i class="' . $icon . '"></i> <span>' . self::e($isOn ? $labelOn : $labelOff) . '</span></button>';
+  }
+
+  // Echo or speaker group.
   public static function html(array $cmds, $group = false, $today = null) {
     $h = '<div class="av-body">';
 
-    // Say something: the two ways to make the Echo talk, side by side.
+    // 1. Daily use: say something, the two ways side by side.
     if (self::id($cmds, 'speak') !== '' || self::id($cmds, 'announcement') !== '') {
       $h .= '<div class="av-say">';
-      $h .= '<input type="text" class="av-text" placeholder="Message à dire…" maxlength="1000">';
+      $h .= '<input type="text" class="av-text" placeholder="Message à dire…" maxlength="1000" enterkeyhint="send">';
       $h .= '<div class="av-say-btns">';
       if (self::id($cmds, 'speak') !== '') {
         $h .= '<button type="button" class="av-pill" data-av-say="' . self::e(self::id($cmds, 'speak')) . '"'
-          . ' title="Alexa lit le message avec sa voix, sans signal sonore">'
-          . '<i class="fas fa-comment-dots"></i> Parler</button>';
+          . ' title="Alexa dit le message avec sa voix (touche Entrée)"><i class="fas fa-comment-dots"></i> Parler</button>';
       }
       if (self::id($cmds, 'announcement') !== '') {
         $h .= '<button type="button" class="av-pill av-pill-alt" data-av-say="' . self::e(self::id($cmds, 'announcement')) . '"'
@@ -79,10 +116,9 @@ class alexavoixWidget {
       $h .= '</div></div>';
     }
 
-    // Music player.
+    // Player: full card while something plays, one line otherwise.
     if (self::id($cmds, 'play') !== '') {
-      $state = strtoupper(self::val($cmds, 'state'));
-      $playing = $state === 'PLAYING';
+      $playing = strtoupper(self::val($cmds, 'state')) === 'PLAYING';
       $title = self::val($cmds, 'title');
       $cover = self::val($cmds, 'url');
       $h .= '<div class="av-player' . ($title === '' ? ' av-idle' : '') . '" data-av-state="' . self::e(self::id($cmds, 'state')) . '">';
@@ -91,26 +127,38 @@ class alexavoixWidget {
       $h .= '<div class="av-track">';
       $h .= '<div class="av-title" data-av-info="' . self::e(self::id($cmds, 'title')) . '">' . ($title === '' ? 'Aucune lecture' : self::e($title)) . '</div>';
       $h .= '<div class="av-artist" data-av-info="' . self::e(self::id($cmds, 'subText1')) . '">' . self::e(self::val($cmds, 'subText1')) . '</div>';
-      $h .= '<div class="av-controls">';
-      $h .= self::button($cmds, 'previous', 'fas fa-step-backward', 'Précédent');
+      $h .= '</div><div class="av-controls">';
+      $h .= self::button($cmds, 'previous', 'fas fa-step-backward', 'Précédent', 'av-full');
       $h .= '<button type="button" class="av-btn av-play' . ($playing ? ' av-is-playing' : '') . '"'
         . ' data-av-play="' . self::e(self::id($cmds, 'play')) . '" data-av-pause="' . self::e(self::id($cmds, 'pause')) . '" title="Lecture / pause">'
         . '<i class="fas fa-play"></i><i class="fas fa-pause"></i></button>';
-      $h .= self::button($cmds, 'next', 'fas fa-step-forward', 'Suivant');
-      $h .= '</div></div></div>';
+      $h .= self::button($cmds, 'next', 'fas fa-step-forward', 'Suivant', 'av-full');
+      $h .= '</div></div>';
     }
 
-    // Volume.
-    if (self::id($cmds, 'volume') !== '') {
-      $vol = self::val($cmds, 'volumeinfo');
-      $vol = is_numeric($vol) ? (int) $vol : 0;
-      $h .= '<div class="av-volume"><i class="fas fa-volume-down"></i>';
-      $h .= '<input type="range" min="0" max="100" step="5" value="' . $vol . '" data-av-slider="' . self::e(self::id($cmds, 'volume')) . '"'
-        . ' data-av-info="' . self::e(self::id($cmds, 'volumeinfo')) . '" data-av-kind="range">';
-      $h .= '<span class="av-vol-val">' . $vol . ' %</span></div>';
+    $h .= self::range($cmds, 'volume', 'volumeinfo', 0, 100, 5, '%', 'fas fa-volume-down', 'Volume');
+
+    // 2. Occasional use, folded: routines, radios, sounds.
+    $more = '';
+    foreach (array(
+      'routine' => array('fas fa-magic', 'Routine'),
+      'radio' => array('fas fa-broadcast-tower', 'Radio'),
+      'sound' => array('fas fa-volume-up', 'Son'),
+    ) as $logicalId => $def) {
+      $id = self::id($cmds, $logicalId);
+      $opts = $id === '' ? '' : self::options(isset($cmds[$logicalId]['list']) ? $cmds[$logicalId]['list'] : '');
+      if ($opts === '') {
+        continue;
+      }
+      $more .= '<div class="av-pick"><i class="' . $def[0] . '" title="' . $def[1] . '"></i>'
+        . '<select aria-label="' . $def[1] . '">' . $opts . '</select>'
+        . '<button type="button" class="av-btn av-go" data-av-select="' . self::e($id) . '" title="' . $def[1] . ' : lancer"><i class="fas fa-play"></i></button></div>';
+    }
+    if ($more !== '') {
+      $h .= '<details class="av-more"><summary><i class="fas fa-chevron-right"></i> Plus</summary>' . $more . '</details>';
     }
 
-    // Chips: next alarm / timer / reminder, Do Not Disturb, last dialogue.
+    // 3. Glanceable footer: next alarm / timer / reminder, Do Not Disturb, last dialogue.
     $chips = '';
     foreach (array(
       'whennextalarminfo' => array('fas fa-bell', 'Prochaine alarme'),
@@ -127,12 +175,7 @@ class alexavoixWidget {
       $chips .= '<span class="av-chip' . ($v === '' ? ' av-hidden' : '') . '" title="' . $def[1] . '"><i class="' . $def[0] . '"></i> '
         . '<span data-av-info="' . self::e($id) . '" data-av-kind="when">' . self::e(self::when($v, $today)) . '</span>' . $label . '</span>';
     }
-    if (self::id($cmds, 'dndon') !== '' && self::id($cmds, 'dndoff') !== '') {
-      $dnd = self::val($cmds, 'dndinfo') === '1';
-      $chips .= '<button type="button" class="av-chip av-dnd' . ($dnd ? ' av-on' : '') . '" data-av-info="' . self::e(self::id($cmds, 'dndinfo')) . '" data-av-kind="dnd"'
-        . ' data-av-on="' . self::e(self::id($cmds, 'dndon')) . '" data-av-off="' . self::e(self::id($cmds, 'dndoff')) . '" title="Ne pas déranger">'
-        . '<i class="fas fa-moon"></i> <span>' . ($dnd ? 'Ne pas déranger' : 'Disponible') . '</span></button>';
-    }
+    $chips .= self::toggle($cmds, 'dndinfo', 'dndon', 'dndoff', 'fas fa-moon', 'Ne pas déranger', 'Disponible', 'Ne pas déranger : cliquer pour changer', 'av-chip av-dnd');
     if ($chips !== '') {
       $h .= '<div class="av-chips">' . $chips . '</div>';
     }
@@ -140,6 +183,43 @@ class alexavoixWidget {
       $last = self::val($cmds, 'interactioninfo');
       $h .= '<div class="av-last' . ($last === '' ? ' av-hidden' : '') . '" title="Dernière phrase entendue par Alexa">'
         . '<i class="fas fa-quote-left"></i> <span data-av-info="' . self::e(self::id($cmds, 'interactioninfo')) . '">' . self::e($last) . '</span></div>';
+    }
+    return $h . '</div>';
+  }
+
+  // Smart home device connected to Alexa (plug, light, thermostat, sensor).
+  public static function smarthomeHtml(array $cmds) {
+    $h = '<div class="av-body av-sh">';
+    $power = self::toggle($cmds, 'power', 'turnOn', 'turnOff', 'fas fa-power-off', 'Allumé', 'Éteint', 'Allumer / éteindre', 'av-switch');
+    $reading = '';
+    foreach (array(
+      'temperature' => array('fas fa-thermometer-half', '°C'),
+      'detection' => array('fas fa-eye', ''),
+    ) as $logicalId => $def) {
+      if (self::id($cmds, $logicalId) === '') {
+        continue;
+      }
+      $v = self::val($cmds, $logicalId);
+      if ($logicalId === 'detection') {
+        $reading .= '<span class="av-reading" title="Détection"><i class="' . $def[0] . '"></i> <span data-av-info="' . self::e(self::id($cmds, $logicalId)) . '" data-av-kind="detect">'
+          . ($v === '1' ? 'Détection' : 'Rien') . '</span></span>';
+      } else {
+        $reading .= '<span class="av-reading av-big"><span data-av-info="' . self::e(self::id($cmds, $logicalId)) . '">' . self::e($v) . '</span><small>' . $def[1] . '</small></span>';
+      }
+    }
+    if ($reading === '' && $power !== '') {
+      $lit = in_array(self::val($cmds, 'power'), array('1', 'true'), true);
+      $reading = '<i class="av-sh-icon fas fa-' . (self::id($cmds, 'setBrightness') !== '' ? 'lightbulb' : 'plug') . ($lit ? ' av-lit' : '') . '"'
+        . ' data-av-info="' . self::e(self::id($cmds, 'power')) . '" data-av-kind="lit"></i>';
+    }
+    if ($power !== '' || $reading !== '') {
+      $h .= '<div class="av-sh-top">' . $reading . $power . '</div>';
+    }
+    $h .= self::range($cmds, 'setBrightness', 'brightness', 0, 100, 5, '%', 'fas fa-sun', 'Luminosité');
+    $h .= self::range($cmds, 'setPercentage', 'percentage', 0, 100, 5, '%', 'fas fa-percent', 'Pourcentage');
+    $h .= self::range($cmds, 'setTargetTemperature', 'targetSetpoint', 5, 30, 0.5, '°C', 'fas fa-thermometer-three-quarters', 'Consigne');
+    if (self::id($cmds, 'reachable') !== '' && self::val($cmds, 'reachable') === '0') {
+      $h .= '<div class="av-last"><i class="fas fa-exclamation-triangle"></i> Appareil injoignable</div>';
     }
     return $h . '</div>';
   }

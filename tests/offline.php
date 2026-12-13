@@ -228,5 +228,14 @@ check('widget escapes values', strpos($wh, '&lt;b&gt;quelle heure') !== false &&
 check('widget without player on a plain Echo', strpos($wh, 'av-player') === false);
 check('group widget hides last dialogue', strpos(alexavoixWidget::html($wcmds, true), 'av-last') === false);
 
+$wcmds['radio'] = array('id' => 16, 'value' => '', 'list' => 's1|Europe 1;s2|RTL');
+$wcmds['routine'] = array('id' => 17, 'value' => '', 'list' => '');
+$wh = alexavoixWidget::html($wcmds);
+check('widget drawer lists radios, skips empty lists', strpos($wh, 'data-av-select="16"') !== false && strpos($wh, '<option value="s2">RTL</option>') !== false && strpos($wh, 'data-av-select="17"') === false);
+$sh = alexavoixWidget::smarthomeHtml(array('power' => array('id' => 1, 'value' => 1), 'turnOn' => array('id' => 2, 'value' => ''), 'turnOff' => array('id' => 3, 'value' => ''),
+  'brightness' => array('id' => 4, 'value' => 70), 'setBrightness' => array('id' => 5, 'value' => '')));
+check('smart home card: switch on and brightness slider', strpos($sh, 'av-switch av-on') !== false && strpos($sh, 'data-av-slider="5"') !== false && strpos($sh, 'value="70"') !== false);
+check('smart home card without actions has no switch', strpos(alexavoixWidget::smarthomeHtml(array('temperature' => array('id' => 1, 'value' => 19.5))), 'av-switch') === false);
+
 echo "\n" . ($fails ? "$fails test(s) FAILED\n" : "All tests passed\n");
 exit($fails ? 1 : 0);

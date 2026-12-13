@@ -2,8 +2,8 @@
 
 ## 2026-12-13 (3)
 
-- Nouveau widget pour chaque Echo : message avec les boutons Parler et Annoncer, lecteur, volume, prochaines alarmes,
-  Ne pas déranger, dernier dialogue.
+- Nouveau widget pour chaque Echo (thème clair et sombre) : message avec Parler et Annoncer, lecteur, volume, tiroir « Plus » (routines, radios, sons), prochaines alarmes,
+  Ne pas déranger, dernier dialogue ; carte simple pour les appareils connectés à Alexa.
 - Documentation : différence entre parler, annoncer et notifier.
 
 ## 2026-12-13 (2)
