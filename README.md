@@ -1,0 +1,51 @@
+# Alexa Voix — Jeedom plugin
+
+Jeedom plugin (id `alexavoix`) that makes Amazon Echo devices speak: text read by Alexa, announcement, volume.
+It replaces the two commands used from the unmaintained plugin Alexa-API (`alexaapi`), "Faire parler Alexa" and
+"Lancer une annonce", and runs on Jeedom 4.4 / Debian 12 with the Node.js version installed by the Jeedom core.
+
+The Amazon session is handled by [alexa-remote2](https://github.com/Apollon77/alexa-remote) (maintained, used by
+ioBroker): the user signs in once through the login page opened by the daemon, the refresh token is saved in the
+plugin `data/` folder and renewed by the library. No cookie to copy by hand.
+
+The user documentation is in French: [docs/fr_FR/index.md](docs/fr_FR/index.md).
+
+## Layout
+
+| Path | Content |
+| --- | --- |
+| `resources/alexavoixd/alexavoixd.js` | Node daemon: Amazon session, HTTP API on 127.0.0.1 for Jeedom, events posted back to Jeedom. |
+| `resources/alexavoixd/lib.js` | Pure helpers of the daemon (text cleaning and splitting, devices, volumes). |
+| `resources/alexavoixd/test/` | Daemon tests with a fake Alexa library (`node --test`). |
+| `core/class/alexavoix.class.php` | Daemon start/stop, equipments (one per Echo), commands, events, `cron30` volume refresh. |
+| `core/php/alexavoixDefs.php` | Command definitions and request bodies, no Jeedom dependency. |
+| `core/php/jeeAlexavoix.php` | Endpoint called by the daemon (API key of the plugin). |
+| `core/ajax/alexavoix.ajax.php` | Session state, device sync, forget the Amazon session. |
+| `desktop/`, `plugin_info/` | Equipment page, configuration page, `info.json`, `packages.json` (npm dependencies), icon. |
+| `tests/offline.php` | PHP tests with an in-memory Jeedom stub and a fake daemon. |
+
+## Daemon API
+
+Jeedom calls `http://127.0.0.1:<port>` (default 55066) with the header `X-Apikey` (plugin API key):
+
+| Request | Body | Result |
+| --- | --- | --- |
+| `GET /status` | | `{state, message, loginUrl}`, state `starting`, `login`, `ok` or `error` |
+| `GET /devices` | | speaking devices `[{serial, name, family, type, online}]` |
+| `GET /volumes` | | `{serial: volume}` |
+| `POST /speak` | `{serial, text, volume?}` | text split in parts of at most 250 characters |
+| `POST /announce` | `{serial, text, volume?}` | French announcement |
+| `POST /volume` | `{serial, volume}` | |
+
+The daemon posts `{"event": "state" | "devices" | "volume", ...}` to `core/php/jeeAlexavoix.php`.
+
+## Tests
+
+```bash
+php tests/offline.php
+cd resources/alexavoixd && npm install && npm test
+```
+
+## Licence
+
+AGPL-3.0, see [LICENSE](LICENSE).

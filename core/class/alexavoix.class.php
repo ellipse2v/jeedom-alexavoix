@@ -1,0 +1,312 @@
+<?php
+
+/* This file is part of Jeedom.
+ *
+ * Jeedom is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Jeedom is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+require_once __DIR__ . '/../../../../core/php/core.inc.php';
+require_once __DIR__ . '/../php/alexavoixDefs.php';
+
+class alexavoix extends eqLogic {
+
+  // Replaces the HTTP call to the daemon in tests: function ($method, $path, $body) returning the result.
+  public static $transport = null;
+
+  /*     * ************************ Daemon ****************************** */
+
+  public static function dataDir() {
+    return realpath(__DIR__ . '/../..') . '/data';
+  }
+
+  private static function pidFile() {
+    return jeedom::getTmpFolder(__CLASS__) . '/deamon.pid';
+  }
+
+  public static function daemonPort() {
+    return (int) config::byKey('daemon_port', __CLASS__, alexavoixDefs::DAEMON_PORT);
+  }
+
+  // Address of Jeedom as seen by the browser used for the Amazon login (the login proxy must be opened with it).
+  public static function proxyIp() {
+    $ip = trim(config::byKey('proxy_ip', __CLASS__, ''));
+    if ($ip === '') {
+      $ip = network::getNetworkAccess('internal', 'ip', '', false);
+    }
+    return $ip;
+  }
+
+  public static function deamon_info() {
+    $return = array('log' => __CLASS__, 'state' => 'nok', 'launchable' => 'ok');
+    $pidFile = self::pidFile();
+    if (file_exists($pidFile)) {
+      if (@posix_getsid((int) trim(file_get_contents($pidFile)))) {
+        $return['state'] = 'ok';
+      } else {
+        shell_exec(system::getCmdSudo() . 'rm -f ' . escapeshellarg($pidFile) . ' 2>&1 > /dev/null');
+      }
+    }
+    if (self::proxyIp() == '') {
+      $return['launchable'] = 'nok';
+      $return['launchable_message'] = __('Adresse IP de Jeedom inconnue : renseignez-la dans la configuration du plugin', __FILE__);
+    }
+    return $return;
+  }
+
+  public static function deamon_start() {
+    self::deamon_stop();
+    $info = self::deamon_info();
+    if ($info['launchable'] != 'ok') {
+      throw new Exception(__('Veuillez vérifier la configuration', __FILE__));
+    }
+    $dir = realpath(__DIR__ . '/../../resources/alexavoixd');
+    $dataDir = self::dataDir();
+    if (!is_dir($dataDir)) {
+      mkdir($dataDir, 0770, true);
+    }
+    $callback = network::getNetworkAccess('internal', 'http:127.0.0.1:port:comp') . '/plugins/alexavoix/core/php/jeeAlexavoix.php';
+    $args = array(
+      '--apikey' => jeedom::getApiKey(__CLASS__),
+      '--callback' => $callback,
+      '--port' => self::daemonPort(),
+      '--datadir' => $dataDir,
+      '--proxyip' => self::proxyIp(),
+      '--proxyport' => (int) config::byKey('proxy_port', __CLASS__, alexavoixDefs::PROXY_PORT),
+      '--amazon' => alexavoixDefs::amazonDomain(config::byKey('amazon_domain', __CLASS__, 'amazon.fr')),
+      '--loglevel' => self::daemonLogLevel(),
+      '--pid' => self::pidFile(),
+    );
+    $cmd = 'cd ' . escapeshellarg($dir) . ' && node alexavoixd.js';
+    foreach ($args as $k => $v) {
+      $cmd .= ' ' . $k . ' ' . escapeshellarg((string) $v);
+    }
+    log::add(__CLASS__, 'info', 'Lancement du démon');
+    exec($cmd . ' >> ' . log::getPathToLog(__CLASS__ . '_daemon') . ' 2>&1 &');
+    for ($i = 0; $i < 30; $i++) {
+      sleep(1);
+      if (self::deamon_info()['state'] == 'ok') {
+        message::removeAll(__CLASS__, 'unableStartDeamon');
+        return true;
+      }
+    }
+    log::add(__CLASS__, 'error', __('Impossible de lancer le démon, consultez le log alexavoix_daemon', __FILE__), 'unableStartDeamon');
+    return false;
+  }
+
+  public static function deamon_stop() {
+    $pidFile = self::pidFile();
+    if (file_exists($pidFile)) {
+      system::kill((int) trim(file_get_contents($pidFile)));
+    }
+    system::kill('alexavoixd.js');
+    sleep(1);
+    config::save('daemon_state', '', __CLASS__);
+  }
+
+  private static function daemonLogLevel() {
+    $level = log::convertLogLevel(log::getLogLevel(__CLASS__));
+    return in_array($level, array('debug', 'info', 'warning', 'error'), true) ? $level : 'info';
+  }
+
+  // Sends a request to the daemon and returns its "result".
+  public static function daemonRequest($method, $path, $body = null) {
+    if (self::$transport !== null) {
+      return call_user_func(self::$transport, $method, $path, $body);
+    }
+    $ch = curl_init('http://127.0.0.1:' . self::daemonPort() . $path);
+    $headers = array('X-Apikey: ' . jeedom::getApiKey(__CLASS__), 'Content-Type: application/json');
+    curl_setopt_array($ch, array(
+      CURLOPT_CUSTOMREQUEST => $method,
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_HTTPHEADER => $headers,
+      CURLOPT_CONNECTTIMEOUT => 3,
+      CURLOPT_TIMEOUT => 30,
+    ));
+    if ($body !== null) {
+      curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
+    }
+    $raw = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($raw === false) {
+      throw new Exception(__('Démon alexavoix injoignable', __FILE__) . ' : ' . $err);
+    }
+    $data = json_decode($raw, true);
+    if ($code != 200 || !is_array($data) || !array_key_exists('result', $data)) {
+      throw new Exception(is_array($data) && isset($data['error']) ? $data['error'] : 'HTTP ' . $code);
+    }
+    return $data['result'];
+  }
+
+  /*     * ************************ Daemon events ********************** */
+
+  // Called by core/php/jeeAlexavoix.php with the events of the daemon.
+  public static function handleEvent($data) {
+    if (!is_array($data) || !isset($data['event'])) {
+      return;
+    }
+    switch ($data['event']) {
+      case 'state':
+        $state = (string) $data['state'];
+        config::save('daemon_state', $state, __CLASS__);
+        config::save('daemon_message', (string) ($data['message'] ?? ''), __CLASS__);
+        config::save('login_url', (string) ($data['loginUrl'] ?? ''), __CLASS__);
+        if ($state == 'login') {
+          message::add(__CLASS__, __('Connexion à Amazon requise : ouvrez la page de configuration du plugin alexavoix', __FILE__), '', 'alexavoixLogin');
+        } elseif ($state == 'ok') {
+          message::removeAll(__CLASS__, 'alexavoixLogin');
+        } elseif ($state == 'error') {
+          log::add(__CLASS__, 'error', 'Session Amazon : ' . ($data['message'] ?? ''));
+        }
+        log::add(__CLASS__, 'info', 'Etat du démon : ' . $state);
+        break;
+      case 'devices':
+        self::updateDevices(isset($data['devices']) && is_array($data['devices']) ? $data['devices'] : array());
+        break;
+      case 'volume':
+        $eq = eqLogic::byLogicalId((string) $data['serial'], __CLASS__);
+        if (is_object($eq)) {
+          $eq->checkAndUpdateCmd('volume_state', (int) $data['volume']);
+        }
+        break;
+    }
+  }
+
+  // Creates an equipment for each new device, updates the others. Returns the number of created equipments.
+  public static function updateDevices(array $devices) {
+    $created = 0;
+    foreach ($devices as $device) {
+      if (!isset($device['serial']) || $device['serial'] === '') {
+        continue;
+      }
+      $eq = eqLogic::byLogicalId($device['serial'], __CLASS__);
+      if (!is_object($eq)) {
+        $eq = new alexavoix();
+        $eq->setEqType_name(__CLASS__);
+        $eq->setLogicalId($device['serial']);
+        $eq->setIsEnable(1);
+        $eq->setIsVisible(1);
+        $eq->setName($device['name']);
+        try {
+          $eq->save();
+        } catch (Exception $e) {
+          // The name is taken in this object (for instance by the equipment of another Alexa plugin)
+          $eq->setName($device['name'] . ' (alexavoix)');
+          $eq->save();
+        }
+        $created++;
+        log::add(__CLASS__, 'info', 'Nouvel appareil : ' . $device['name'] . ' (' . $device['serial'] . ')');
+      }
+      $eq->setConfiguration('device_name', $device['name']);
+      $eq->setConfiguration('family', $device['family'] ?? '');
+      $eq->setConfiguration('type', $device['type'] ?? '');
+      $eq->save();
+      $eq->checkAndUpdateCmd('online', empty($device['online']) ? 0 : 1);
+    }
+    return $created;
+  }
+
+  public static function syncDevices() {
+    $created = self::updateDevices(self::daemonRequest('GET', '/devices'));
+    self::refreshVolumes();
+    return $created;
+  }
+
+  public static function refreshVolumes() {
+    $volumes = self::daemonRequest('GET', '/volumes');
+    foreach (eqLogic::byType(__CLASS__, true) as $eq) {
+      if (isset($volumes[$eq->getLogicalId()])) {
+        $eq->checkAndUpdateCmd('volume_state', (int) $volumes[$eq->getLogicalId()]);
+      }
+    }
+  }
+
+  public static function cron30() {
+    if (config::byKey('daemon_state', __CLASS__) != 'ok') {
+      return;
+    }
+    try {
+      self::refreshVolumes();
+    } catch (Exception $e) {
+      log::add(__CLASS__, 'debug', 'Volumes : ' . $e->getMessage());
+    }
+  }
+
+  // Forgets the Amazon session: a new login through the proxy is needed.
+  public static function resetLogin() {
+    self::deamon_stop();
+    foreach (array('cookie.json', 'formerDataStore.json') as $file) {
+      $path = self::dataDir() . '/' . $file;
+      if (file_exists($path)) {
+        unlink($path);
+      }
+    }
+    log::add(__CLASS__, 'info', 'Session Amazon effacée');
+    self::deamon_start();
+  }
+
+  /*     * ************************ Equipment ************************** */
+
+  public function postSave() {
+    $order = 0;
+    $byLogical = array();
+    foreach (alexavoixDefs::commands() as $def) {
+      $cmd = $this->getCmd(null, $def['logicalId']);
+      if (!is_object($cmd)) {
+        $cmd = new alexavoixCmd();
+        $cmd->setLogicalId($def['logicalId']);
+        $cmd->setEqLogic_id($this->getId());
+        $cmd->setName($def['name']);
+        $cmd->setType($def['type']);
+        $cmd->setSubType($def['subType']);
+        $cmd->setOrder($order);
+        $cmd->setIsVisible($def['isVisible'] ?? 1);
+        if (isset($def['unite'])) {
+          $cmd->setUnite($def['unite']);
+        }
+        if (isset($def['minValue'])) {
+          $cmd->setConfiguration('minValue', $def['minValue']);
+          $cmd->setConfiguration('maxValue', $def['maxValue']);
+        }
+        foreach ($def['display'] ?? array() as $k => $v) {
+          $cmd->setDisplay($k, $v);
+        }
+      }
+      if (isset($def['value']) && isset($byLogical[$def['value']])) {
+        $cmd->setValue($byLogical[$def['value']]->getId());
+      }
+      $cmd->save();
+      $byLogical[$def['logicalId']] = $cmd;
+      $order++;
+    }
+  }
+}
+
+class alexavoixCmd extends cmd {
+
+  public function execute($_options = array()) {
+    $eq = $this->getEqLogic();
+    if ($this->getLogicalId() == 'refresh') {
+      alexavoix::syncDevices();
+      return;
+    }
+    $request = alexavoixDefs::actionBody($this->getLogicalId(), $eq->getLogicalId(), is_array($_options) ? $_options : array());
+    if ($request === null) {
+      return;
+    }
+    log::add('alexavoix', 'debug', $eq->getHumanName() . ' ' . $request[0] . ' ' . json_encode($request[1], JSON_UNESCAPED_UNICODE));
+    alexavoix::daemonRequest('POST', $request[0], $request[1]);
+  }
+}

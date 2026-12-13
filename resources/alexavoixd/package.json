@@ -1,0 +1,17 @@
+{
+  "name": "alexavoixd",
+  "version": "1.0.0",
+  "description": "Daemon of the Jeedom plugin alexavoix",
+  "private": true,
+  "license": "AGPL-3.0",
+  "main": "alexavoixd.js",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "alexa-remote2": "~8.2.1"
+  }
+}
