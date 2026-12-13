@@ -22,48 +22,166 @@ class alexavoixDefs {
   const PROXY_PORT = 3457;
   const AMAZON_DOMAINS = array('amazon.fr', 'amazon.de', 'amazon.co.uk', 'amazon.it', 'amazon.es', 'amazon.com', 'amazon.ca');
 
-  // Commands of one Echo equipment, in display order. 'value' links an action to its state info.
+  const RADIOS = 's6566|Europe 1;s6617|RTL;s2960|Nostalgie';
+
+  // Commands of one Echo equipment, in display order, with the logicalIds of the plugin Alexa-API.
+  //   cap:    device capability needed (music, alarms, reminders), none = every Echo
+  //   action: daemon action; input: how the Jeedom options become the request (see actionBody)
+  //   link:   info shown by an action (slider value); const: fixed value sent with the action
   public static function commands() {
+    $vol = array('title_placeholder' => 'Volume 0-100 (facultatif)');
+    $noTitle = array('title_disable' => 1);
     return array(
-      array('logicalId' => 'speak', 'name' => 'Faire parler Alexa', 'type' => 'action', 'subType' => 'message',
-        'display' => array('title_placeholder' => 'Volume 0-100 (facultatif)', 'message_placeholder' => 'Texte à dire')),
-      array('logicalId' => 'announcement', 'name' => 'Lancer une annonce', 'type' => 'action', 'subType' => 'message',
-        'display' => array('title_placeholder' => 'Volume 0-100 (facultatif)', 'message_placeholder' => 'Texte de l\'annonce')),
-      array('logicalId' => 'volume_state', 'name' => 'Volume état', 'type' => 'info', 'subType' => 'numeric', 'unite' => '%',
-        'isVisible' => 0),
-      array('logicalId' => 'volume', 'name' => 'Volume', 'type' => 'action', 'subType' => 'slider', 'value' => 'volume_state',
-        'minValue' => 0, 'maxValue' => 100),
-      array('logicalId' => 'online', 'name' => 'En ligne', 'type' => 'info', 'subType' => 'binary', 'isVisible' => 0),
-      array('logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other'),
+      // Voice
+      array('logicalId' => 'speak', 'name' => 'Faire parler Alexa', 'type' => 'action', 'subType' => 'message', 'action' => 'speak', 'input' => 'text',
+        'display' => $vol + array('message_placeholder' => 'Texte à dire')),
+      array('logicalId' => 'announcement', 'name' => 'Lancer une annonce', 'type' => 'action', 'subType' => 'message', 'action' => 'announce', 'input' => 'text',
+        'display' => $vol + array('message_placeholder' => 'Texte de l\'annonce')),
+      array('logicalId' => 'speakssml', 'name' => 'Faire parler Alexa en SSML', 'type' => 'action', 'subType' => 'message', 'action' => 'ssml', 'input' => 'text',
+        'isVisible' => 0, 'display' => $vol + array('message_placeholder' => '<speak>...</speak>')),
+      array('logicalId' => 'textCommand', 'name' => 'Parler à Alexa', 'type' => 'action', 'subType' => 'message', 'action' => 'textCommand', 'input' => 'text',
+        'display' => $vol + array('message_placeholder' => 'Demande, ex. : quel temps fait-il')),
+      array('logicalId' => 'announcementgroup', 'name' => 'Lancer une annonce générale', 'type' => 'action', 'subType' => 'message', 'action' => 'announceAll', 'input' => 'text',
+        'isVisible' => 0, 'display' => $noTitle + array('message_placeholder' => 'Annonce sur tous les Echo')),
+      array('logicalId' => 'push', 'name' => 'Notification push', 'type' => 'action', 'subType' => 'message', 'action' => 'push', 'input' => 'text',
+        'isVisible' => 0, 'display' => $noTitle + array('message_placeholder' => 'Notification sur le téléphone (application Alexa)')),
+      array('logicalId' => 'routine', 'name' => 'Lancer une routine', 'type' => 'action', 'subType' => 'select', 'action' => 'routine', 'input' => 'select',
+        'listValue' => ''),
+      // Volume
+      array('logicalId' => 'volumeinfo', 'name' => 'Volume Info', 'type' => 'info', 'subType' => 'numeric', 'unite' => '%', 'isVisible' => 0),
+      array('logicalId' => 'volume', 'name' => 'Volume', 'type' => 'action', 'subType' => 'slider', 'action' => 'volume', 'input' => 'slider',
+        'link' => 'volumeinfo', 'minValue' => 0, 'maxValue' => 100),
+      array('logicalId' => 'onLine', 'name' => 'En ligne', 'type' => 'info', 'subType' => 'binary', 'isVisible' => 0),
+      // Music player (plugin Alexa - Amazon Music)
+      array('logicalId' => 'state', 'name' => 'Etat lecture', 'type' => 'info', 'subType' => 'string', 'cap' => 'music'),
+      array('logicalId' => 'title', 'name' => 'Titre', 'type' => 'info', 'subType' => 'string', 'cap' => 'music'),
+      array('logicalId' => 'subText1', 'name' => 'Artiste', 'type' => 'info', 'subType' => 'string', 'cap' => 'music'),
+      array('logicalId' => 'subText2', 'name' => 'Album', 'type' => 'info', 'subType' => 'string', 'cap' => 'music'),
+      array('logicalId' => 'providerName', 'name' => 'Fournisseur de musique', 'type' => 'info', 'subType' => 'string', 'cap' => 'music'),
+      array('logicalId' => 'url', 'name' => 'Pochette', 'type' => 'info', 'subType' => 'string', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'mediaLength', 'name' => 'Durée', 'type' => 'info', 'subType' => 'numeric', 'unite' => 's', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'mediaProgress', 'name' => 'Position', 'type' => 'info', 'subType' => 'numeric', 'unite' => 's', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'repeat', 'name' => 'Répétition', 'type' => 'info', 'subType' => 'binary', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'shuffle', 'name' => 'Aléatoire', 'type' => 'info', 'subType' => 'binary', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'previous', 'name' => 'Previous', 'type' => 'action', 'subType' => 'other', 'action' => 'previous', 'cap' => 'music', 'icon' => 'fas fa-step-backward'),
+      array('logicalId' => 'pause', 'name' => 'Pause', 'type' => 'action', 'subType' => 'other', 'action' => 'pause', 'cap' => 'music', 'icon' => 'fas fa-pause'),
+      array('logicalId' => 'play', 'name' => 'Play', 'type' => 'action', 'subType' => 'other', 'action' => 'play', 'cap' => 'music', 'icon' => 'fas fa-play'),
+      array('logicalId' => 'next', 'name' => 'Next', 'type' => 'action', 'subType' => 'other', 'action' => 'next', 'cap' => 'music', 'icon' => 'fas fa-step-forward'),
+      array('logicalId' => 'rwd', 'name' => 'Rwd', 'type' => 'action', 'subType' => 'other', 'action' => 'rewind', 'cap' => 'music', 'icon' => 'fas fa-backward', 'isVisible' => 0),
+      array('logicalId' => 'fwd', 'name' => 'Fwd', 'type' => 'action', 'subType' => 'other', 'action' => 'forward', 'cap' => 'music', 'icon' => 'fas fa-forward', 'isVisible' => 0),
+      array('logicalId' => 'repeaton', 'name' => 'Repeat On', 'type' => 'action', 'subType' => 'other', 'action' => 'repeat', 'const' => 'on', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'repeatoff', 'name' => 'Repeat Off', 'type' => 'action', 'subType' => 'other', 'action' => 'repeat', 'const' => 'off', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'shuffleon', 'name' => 'Shuffle On', 'type' => 'action', 'subType' => 'other', 'action' => 'shuffle', 'const' => 'on', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'shuffleoff', 'name' => 'Shuffle Off', 'type' => 'action', 'subType' => 'other', 'action' => 'shuffle', 'const' => 'off', 'cap' => 'music', 'isVisible' => 0),
+      array('logicalId' => 'playList', 'name' => 'Ecouter une playlist', 'type' => 'action', 'subType' => 'message', 'action' => 'music', 'input' => 'search', 'cap' => 'music',
+        'display' => array('title_placeholder' => 'Service : AMAZON_MUSIC (défaut), SPOTIFY, DEEZER...', 'message_placeholder' => 'Nom de la playlist')),
+      array('logicalId' => 'playMusicTrack', 'name' => 'Ecouter une piste musicale', 'type' => 'action', 'subType' => 'message', 'action' => 'music', 'input' => 'search', 'cap' => 'music',
+        'display' => array('title_placeholder' => 'Service : AMAZON_MUSIC (défaut), SPOTIFY, DEEZER...', 'message_placeholder' => 'Titre, artiste ou album')),
+      array('logicalId' => 'radio', 'name' => 'Ecouter une radio', 'type' => 'action', 'subType' => 'select', 'action' => 'radio', 'input' => 'select', 'cap' => 'music',
+        'listValue' => self::RADIOS),
+      // Alarms, timers and reminders
+      array('logicalId' => 'whennextalarminfo', 'name' => 'Prochaine Alarme', 'type' => 'info', 'subType' => 'string', 'cap' => 'alarms'),
+      array('logicalId' => 'whennextmusicalalarminfo', 'name' => 'Prochaine Alarme Musicale', 'type' => 'info', 'subType' => 'string', 'cap' => 'alarms', 'isVisible' => 0),
+      array('logicalId' => 'whennexttimerinfo', 'name' => 'Prochain Minuteur', 'type' => 'info', 'subType' => 'string', 'cap' => 'alarms'),
+      array('logicalId' => 'alarm', 'name' => 'Lancer une alarme', 'type' => 'action', 'subType' => 'message', 'action' => 'alarm', 'input' => 'when', 'cap' => 'alarms',
+        'display' => array('title_placeholder' => 'Heure : HH:MM, AAAA-MM-JJ HH:MM ou +minutes', 'message_disable' => 1)),
+      array('logicalId' => 'deleteallalarms', 'name' => 'Supprimer les alarmes', 'type' => 'action', 'subType' => 'other', 'action' => 'deleteAlarms', 'const' => 'Alarm', 'cap' => 'alarms', 'isVisible' => 0),
+      array('logicalId' => 'whennextreminderinfo', 'name' => 'Prochain Rappel', 'type' => 'info', 'subType' => 'string', 'cap' => 'reminders'),
+      array('logicalId' => 'whennextreminderlabelinfo', 'name' => 'Libellé du prochain rappel', 'type' => 'info', 'subType' => 'string', 'cap' => 'reminders'),
+      array('logicalId' => 'reminder', 'name' => 'Envoyer un rappel', 'type' => 'action', 'subType' => 'message', 'action' => 'reminder', 'input' => 'when', 'cap' => 'reminders',
+        'display' => array('title_placeholder' => 'Heure : HH:MM, AAAA-MM-JJ HH:MM ou +minutes', 'message_placeholder' => 'Texte du rappel')),
+      array('logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-sync'),
     );
   }
 
-  // Daemon request body of an action command, from the Jeedom options of the command.
-  public static function actionBody($logicalId, $serial, array $options) {
-    $volume = null;
-    if (isset($options['title']) && preg_match('/^\s*(\d{1,3})\s*%?\s*$/', (string) $options['title'], $m) && (int) $m[1] <= 100) {
-      $volume = (int) $m[1];
+  public static function command($logicalId) {
+    foreach (self::commands() as $def) {
+      if ($def['logicalId'] === $logicalId) {
+        return $def;
+      }
     }
-    switch ($logicalId) {
-      case 'speak':
-      case 'announcement':
-        $text = trim(isset($options['message']) ? (string) $options['message'] : '');
+    return null;
+  }
+
+  // Commands an Echo gets from its capabilities, e.g. array('music' => true, 'alarms' => false, 'reminders' => true).
+  public static function commandsFor(array $caps) {
+    return array_values(array_filter(self::commands(), function ($def) use ($caps) {
+      return !isset($def['cap']) || !empty($caps[$def['cap']]);
+    }));
+  }
+
+  // Daemon request body (POST /action) of an action command, from the Jeedom options; null when nothing is sent.
+  public static function actionBody($logicalId, $serial, array $options) {
+    $def = self::command($logicalId);
+    if ($def === null || !isset($def['action'])) {
+      return null;
+    }
+    $body = array('serial' => $serial, 'action' => $def['action']);
+    $title = isset($options['title']) ? trim((string) $options['title']) : '';
+    $text = isset($options['message']) ? trim((string) $options['message']) : '';
+    switch (isset($def['input']) ? $def['input'] : '') {
+      case 'text':
         if ($text === '') {
           throw new Exception('Message vide');
         }
-        $body = array('serial' => $serial, 'text' => $text);
-        if ($volume !== null) {
-          $body['volume'] = $volume;
+        $body['text'] = $text;
+        if (preg_match('/^(\d{1,3})\s*%?$/', $title, $m) && (int) $m[1] <= 100) {
+          $body['volume'] = (int) $m[1];
         }
-        return array('/' . ($logicalId == 'speak' ? 'speak' : 'announce'), $body);
-      case 'volume':
+        break;
+      case 'search':
+        if ($text === '') {
+          throw new Exception('Message vide');
+        }
+        $body['text'] = $text;
+        $body['value'] = preg_match('/^[A-Z_]{3,}$/', strtoupper($title)) ? strtoupper($title) : 'AMAZON_MUSIC';
+        break;
+      case 'when':
+        if ($title === '') {
+          throw new Exception('Heure manquante (champ titre) : HH:MM, AAAA-MM-JJ HH:MM ou +minutes');
+        }
+        $body['when'] = $title;
+        if ($def['action'] == 'reminder') {
+          if ($text === '') {
+            throw new Exception('Message vide');
+          }
+          $body['text'] = $text;
+        }
+        break;
+      case 'select':
+        $value = isset($options['select']) ? trim((string) $options['select']) : '';
+        if ($value === '') {
+          throw new Exception('Aucun choix');
+        }
+        $body['value'] = $value;
+        break;
+      case 'slider':
         $v = isset($options['slider']) ? $options['slider'] : null;
         if (!is_numeric($v) || $v < 0 || $v > 100) {
           throw new Exception('Volume invalide : ' . $v);
         }
-        return array('/volume', array('serial' => $serial, 'volume' => (int) round($v)));
+        $body['volume'] = (int) round($v);
+        break;
     }
-    return null;
+    if (isset($def['const'])) {
+      $body['value'] = $def['const'];
+    }
+    return $body;
+  }
+
+  // listValue of a select command ("id|name;id|name") from [{id, name}].
+  public static function listValue(array $items) {
+    $parts = array();
+    foreach ($items as $item) {
+      if (!isset($item['id'], $item['name'])) {
+        continue;
+      }
+      $clean = function ($s) {
+        return trim(str_replace(array('|', ';'), array('/', ','), (string) $s));
+      };
+      $parts[] = $clean($item['id']) . '|' . $clean($item['name']);
+    }
+    return implode(';', $parts);
   }
 
   // State label shown on the configuration page.

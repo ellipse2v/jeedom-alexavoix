@@ -178,9 +178,48 @@ class alexavoix extends eqLogic {
       case 'volume':
         $eq = eqLogic::byLogicalId((string) $data['serial'], __CLASS__);
         if (is_object($eq)) {
-          $eq->checkAndUpdateCmd('volume_state', (int) $data['volume']);
+          $eq->checkAndUpdateCmd('volumeinfo', (int) $data['volume']);
         }
         break;
+      case 'player':
+        $eq = eqLogic::byLogicalId((string) $data['serial'], __CLASS__);
+        if (is_object($eq) && isset($data['player']) && is_array($data['player'])) {
+          $eq->updateInfos($data['player']);
+        }
+        break;
+      case 'notifications':
+        foreach (isset($data['devices']) && is_array($data['devices']) ? $data['devices'] : array() as $serial => $infos) {
+          $eq = eqLogic::byLogicalId((string) $serial, __CLASS__);
+          if (is_object($eq) && is_array($infos)) {
+            $eq->updateInfos($infos);
+          }
+        }
+        break;
+      case 'routines':
+        self::updateRoutines(isset($data['routines']) && is_array($data['routines']) ? $data['routines'] : array());
+        break;
+    }
+  }
+
+  // Sets the info commands of this equipment that exist (others are ignored).
+  public function updateInfos(array $values) {
+    foreach ($values as $logicalId => $value) {
+      $cmd = $this->getCmd('info', $logicalId);
+      if (is_object($cmd)) {
+        $this->checkAndUpdateCmd($logicalId, is_bool($value) ? (int) $value : $value);
+      }
+    }
+  }
+
+  // Choices of the "Lancer une routine" command of every Echo.
+  public static function updateRoutines(array $routines) {
+    $list = alexavoixDefs::listValue($routines);
+    foreach (eqLogic::byType(__CLASS__) as $eq) {
+      $cmd = $eq->getCmd('action', 'routine');
+      if (is_object($cmd) && $cmd->getConfiguration('listValue') !== $list) {
+        $cmd->setConfiguration('listValue', $list);
+        $cmd->save();
+      }
     }
   }
 
@@ -199,6 +238,9 @@ class alexavoix extends eqLogic {
         $eq->setIsEnable(1);
         $eq->setIsVisible(1);
         $eq->setName($device['name']);
+        foreach (array('music', 'alarms', 'reminders') as $cap) {
+          $eq->setConfiguration($cap, empty($device[$cap]) ? 0 : 1);
+        }
         try {
           $eq->save();
         } catch (Exception $e) {
@@ -212,8 +254,11 @@ class alexavoix extends eqLogic {
       $eq->setConfiguration('device_name', $device['name']);
       $eq->setConfiguration('family', $device['family'] ?? '');
       $eq->setConfiguration('type', $device['type'] ?? '');
+      foreach (array('music', 'alarms', 'reminders') as $cap) {
+        $eq->setConfiguration($cap, empty($device[$cap]) ? 0 : 1);
+      }
       $eq->save();
-      $eq->checkAndUpdateCmd('online', empty($device['online']) ? 0 : 1);
+      $eq->checkAndUpdateCmd('onLine', empty($device['online']) ? 0 : 1);
     }
     return $created;
   }
@@ -221,6 +266,11 @@ class alexavoix extends eqLogic {
   public static function syncDevices() {
     $created = self::updateDevices(self::daemonRequest('GET', '/devices'));
     self::refreshVolumes();
+    try {
+      self::updateRoutines(self::daemonRequest('GET', '/routines'));
+    } catch (Exception $e) {
+      log::add(__CLASS__, 'warning', 'Routines : ' . $e->getMessage());
+    }
     return $created;
   }
 
@@ -228,7 +278,7 @@ class alexavoix extends eqLogic {
     $volumes = self::daemonRequest('GET', '/volumes');
     foreach (eqLogic::byType(__CLASS__, true) as $eq) {
       if (isset($volumes[$eq->getLogicalId()])) {
-        $eq->checkAndUpdateCmd('volume_state', (int) $volumes[$eq->getLogicalId()]);
+        $eq->checkAndUpdateCmd('volumeinfo', (int) $volumes[$eq->getLogicalId()]);
       }
     }
   }
@@ -259,10 +309,15 @@ class alexavoix extends eqLogic {
 
   /*     * ************************ Equipment ************************** */
 
+  // Creates the missing commands for the capabilities of the Echo; existing commands keep the user's settings.
   public function postSave() {
+    $caps = array();
+    foreach (array('music', 'alarms', 'reminders') as $cap) {
+      $caps[$cap] = $this->getConfiguration($cap, 0);
+    }
     $order = 0;
     $byLogical = array();
-    foreach (alexavoixDefs::commands() as $def) {
+    foreach (alexavoixDefs::commandsFor($caps) as $def) {
       $cmd = $this->getCmd(null, $def['logicalId']);
       if (!is_object($cmd)) {
         $cmd = new alexavoixCmd();
@@ -280,12 +335,18 @@ class alexavoix extends eqLogic {
           $cmd->setConfiguration('minValue', $def['minValue']);
           $cmd->setConfiguration('maxValue', $def['maxValue']);
         }
+        if (isset($def['listValue'])) {
+          $cmd->setConfiguration('listValue', $def['listValue']);
+        }
+        if (isset($def['icon'])) {
+          $cmd->setDisplay('icon', '<i class="' . $def['icon'] . '"></i>');
+        }
         foreach ($def['display'] ?? array() as $k => $v) {
           $cmd->setDisplay($k, $v);
         }
       }
-      if (isset($def['value']) && isset($byLogical[$def['value']])) {
-        $cmd->setValue($byLogical[$def['value']]->getId());
+      if (isset($def['link']) && isset($byLogical[$def['link']])) {
+        $cmd->setValue($byLogical[$def['link']]->getId());
       }
       $cmd->save();
       $byLogical[$def['logicalId']] = $cmd;
@@ -302,11 +363,11 @@ class alexavoixCmd extends cmd {
       alexavoix::syncDevices();
       return;
     }
-    $request = alexavoixDefs::actionBody($this->getLogicalId(), $eq->getLogicalId(), is_array($_options) ? $_options : array());
-    if ($request === null) {
+    $body = alexavoixDefs::actionBody($this->getLogicalId(), $eq->getLogicalId(), is_array($_options) ? $_options : array());
+    if ($body === null) {
       return;
     }
-    log::add('alexavoix', 'debug', $eq->getHumanName() . ' ' . $request[0] . ' ' . json_encode($request[1], JSON_UNESCAPED_UNICODE));
-    alexavoix::daemonRequest('POST', $request[0], $request[1]);
+    log::add('alexavoix', 'debug', $eq->getHumanName() . ' ' . json_encode($body, JSON_UNESCAPED_UNICODE));
+    alexavoix::daemonRequest('POST', '/action', $body);
   }
 }

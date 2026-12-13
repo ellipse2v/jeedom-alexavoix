@@ -1,8 +1,9 @@
 # Alexa Voix — Jeedom plugin
 
-Jeedom plugin (id `alexavoix`) that makes Amazon Echo devices speak: text read by Alexa, announcement, volume.
-It replaces the two commands used from the unmaintained plugin Alexa-API (`alexaapi`), "Faire parler Alexa" and
-"Lancer une annonce", and runs on Jeedom 4.4 / Debian 12 with the Node.js version installed by the Jeedom core.
+Jeedom plugin (id `alexavoix`) that replaces the unmaintained plugins Alexa-API (`alexaapi`) and
+Alexa - Amazon Music (`alexaamazonmusic`): speech, announcements, voice commands, volume, music player (Amazon Music
+and other services, TuneIn radios), routines, reminders and alarms. Commands keep the logicalIds and names of
+Alexa-API. It runs on Jeedom 4.4 / Debian 12 with the Node.js version installed by the Jeedom core.
 
 The Amazon session is handled by [alexa-remote2](https://github.com/Apollon77/alexa-remote) (maintained, used by
 ioBroker): the user signs in once through the login page opened by the daemon, the refresh token is saved in the
@@ -33,11 +34,12 @@ Jeedom calls `http://127.0.0.1:<port>` (default 55066) with the header `X-Apikey
 | `GET /status` | | `{state, message, loginUrl}`, state `starting`, `login`, `ok` or `error` |
 | `GET /devices` | | speaking devices `[{serial, name, family, type, online}]` |
 | `GET /volumes` | | `{serial: volume}` |
-| `POST /speak` | `{serial, text, volume?}` | text split in parts of at most 250 characters |
-| `POST /announce` | `{serial, text, volume?}` | French announcement |
-| `POST /volume` | `{serial, volume}` | |
+| `GET /routines` | | `[{id, name}]` |
+| `POST /action` | `{serial, action, text?, volume?, value?, when?}` | actions: `speak`, `announce`, `ssml`, `textCommand`, `announceAll`, `push`, `volume`, `play`, `pause`, `next`, `previous`, `forward`, `rewind`, `repeat`, `shuffle`, `radio`, `music`, `routine`, `reminder`, `alarm`, `deleteAlarms` |
 
-The daemon posts `{"event": "state" | "devices" | "volume", ...}` to `core/php/jeeAlexavoix.php`.
+The daemon posts `{"event": "state" | "devices" | "volume" | "player" | "notifications" | "routines", ...}` to
+`core/php/jeeAlexavoix.php`. While connected it reads the player of each music device every minute and the alarms,
+reminders and timers every 5 minutes, and posts only changes.
 
 ## Tests
 

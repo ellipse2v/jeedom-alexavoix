@@ -127,7 +127,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
               </div>
               <div class="form-group">
                 <div class="col-sm-10 col-sm-offset-1">
-                  <p class="help-block">{{« Faire parler Alexa » lit le texte avec la voix de l'Echo, « Lancer une annonce » le diffuse comme une annonce (petit carillon avant). Dans un scénario, le champ titre accepte un volume de 0 à 100 appliqué juste avant le message.}}</p>
+                  <p class="help-block">{{Les commandes reprennent les noms et identifiants du plugin Alexa-API. Pour « Faire parler Alexa » et « Lancer une annonce », le champ titre accepte un volume de 0 à 100 appliqué juste avant le message ; pour les rappels et alarmes, il donne l'heure (HH:MM, AAAA-MM-JJ HH:MM ou +minutes). Les commandes de musique, d'alarmes et de rappels ne sont créées que si l'Echo les gère.}}</p>
                 </div>
               </div>
             </div>

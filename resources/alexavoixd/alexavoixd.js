@@ -3,13 +3,15 @@
 // alexavoix daemon: keeps the Amazon session (alexa-remote2) and runs the voice commands sent by Jeedom.
 //
 // Jeedom -> daemon: HTTP on 127.0.0.1:<port>, JSON body, header "X-Apikey".
-//   GET  /status                       state of the Amazon session
-//   GET  /devices                      speaking devices (reloaded from Amazon)
-//   GET  /volumes                      { serial: volume }
-//   POST /speak    {serial, text, volume?}
-//   POST /announce {serial, text, volume?}
-//   POST /volume   {serial, volume}
-// daemon -> Jeedom: POST JSON to <callback>?apikey=..., events "state", "devices", "volume".
+//   GET  /status     state of the Amazon session
+//   GET  /devices    speaking devices (reloaded from Amazon)
+//   GET  /volumes    { serial: volume }
+//   GET  /routines   [{id, name}] routines of the Alexa app
+//   POST /action     {serial, action, text?, volume?, value?, when?}, see ACTIONS
+// daemon -> Jeedom: POST JSON to <callback>?apikey=..., events "state", "devices", "volume", "player",
+//   "notifications", "routines".
+// While connected, the player of each music device is read every minute and the alarms, reminders and timers every
+// 5 minutes; only changes are posted.
 //
 // Login: without a valid cookie, alexa-remote2 opens its login proxy on <proxyip>:<proxyport>; the user signs in
 // to Amazon through it once, the session (refresh token) is saved to <datadir>/cookie.json and renewed by the library.
@@ -22,6 +24,8 @@ const lib = require('./lib');
 const ANNOUNCE_TITLE = 'Jeedom';
 const LOCALE = 'fr-FR';
 const RETRY_DELAY = 10 * 60 * 1000;
+const PLAYER_POLL = 60 * 1000;
+const NOTIFICATIONS_POLL = 5 * 60 * 1000;
 
 function createLogger(level) {
     const order = { debug: 0, info: 1, warning: 2, error: 3, none: 4 };
@@ -38,7 +42,7 @@ function createLogger(level) {
 }
 
 // The daemon logic, with its dependencies injected so the tests can run it against a fake Alexa library.
-function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeout }) {
+function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeout, setRepeat = setInterval, now = () => new Date() }) {
     const state = { state: 'starting', message: '', loginUrl: '' };
 
     function setState(name, message = '', loginUrl = '') {
@@ -89,6 +93,7 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             }
             setState('ok');
             notify({ event: 'devices', devices: devices() });
+            startPolling();
         };
         alexa.init(initOptions, onInit);
     }
@@ -100,6 +105,13 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         return dev;
     }
 
+    // Promise around a callback method of the Amazon library.
+    function call(method, ...args) {
+        return new Promise((resolve, reject) => {
+            alexa[method](...args, (err, res) => (err ? reject(err) : resolve(res)));
+        });
+    }
+
     // Sends one node, or several in sequence, to a device.
     function sendNodes(serial, nodes) {
         const startNode = nodes.length === 1 ? nodes[0] : {
@@ -107,10 +119,7 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             name: null,
             nodesToExecute: nodes,
         };
-        const sequence = { sequence: { '@type': 'com.amazon.alexa.behaviors.model.Sequence', startNode } };
-        return new Promise((resolve, reject) => {
-            alexa.sendSequenceCommand(serial, sequence, (err) => (err ? reject(err) : resolve()));
-        });
+        return call('sendSequenceCommand', serial, { sequence: { '@type': 'com.amazon.alexa.behaviors.model.Sequence', startNode } });
     }
 
     function volumeNodes(serial, volume) {
@@ -118,33 +127,131 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         return v === null ? [] : [alexa.createSequenceNode('volume', v, serial)];
     }
 
-    async function speak({ serial, text, volume }) {
-        requireDevice(serial);
-        const parts = lib.splitSpeech(text);
-        if (parts.length === 0) throw httpError(400, 'Message vide');
-        const nodes = volumeNodes(serial, volume).concat(parts.map((p) => alexa.createSequenceNode('speak', p, serial)));
-        await sendNodes(serial, nodes);
-        if (lib.parseVolume(volume) !== null) notify({ event: 'volume', serial, volume: lib.parseVolume(volume) });
-        return { parts: parts.length };
-    }
-
-    async function announce({ serial, text, volume }) {
-        requireDevice(serial);
+    function requireText(text) {
         const clean = lib.cleanText(text);
         if (clean === '') throw httpError(400, 'Message vide');
-        const node = lib.localizeAnnouncement(alexa.createSequenceNode('announcement', clean, serial), LOCALE, ANNOUNCE_TITLE);
-        await sendNodes(serial, volumeNodes(serial, volume).concat([node]));
-        if (lib.parseVolume(volume) !== null) notify({ event: 'volume', serial, volume: lib.parseVolume(volume) });
-        return {};
+        return clean;
     }
 
-    async function setVolume({ serial, volume }) {
-        requireDevice(serial);
+    // Sends the nodes after the optional volume, and reports the new volume to Jeedom.
+    async function withVolume(serial, volume, nodes) {
+        await sendNodes(serial, volumeNodes(serial, volume).concat(nodes));
         const v = lib.parseVolume(volume);
-        if (v === null) throw httpError(400, 'Volume invalide : ' + volume);
-        await sendNodes(serial, volumeNodes(serial, v));
-        notify({ event: 'volume', serial, volume: v });
-        return { volume: v };
+        if (v !== null) notify({ event: 'volume', serial, volume: v });
+    }
+
+    function announcementNode(text, target) {
+        return lib.localizeAnnouncement(alexa.createSequenceNode('announcement', text, target), LOCALE, ANNOUNCE_TITLE);
+    }
+
+    // Plays a search phrase on a music service ("Joue ... sur Amazon Music"), in French.
+    async function playSearch(serial, providerId, phrase) {
+        const dev = requireDevice(serial);
+        const operationPayload = {
+            deviceType: dev.deviceType,
+            deviceSerialNumber: dev.serialNumber,
+            locale: LOCALE,
+            customerId: dev.deviceOwnerCustomerId,
+            musicProviderId: providerId,
+            searchPhrase: phrase,
+        };
+        const validate = { type: 'Alexa.Music.PlaySearchPhrase', operationPayload: JSON.stringify(operationPayload) };
+        const res = await new Promise((resolve, reject) => {
+            alexa.httpsGet('/api/behaviors/operation/validate', (err, r) => (err ? reject(err) : resolve(r)),
+                { method: 'POST', data: JSON.stringify(validate) });
+        });
+        if (!res || res.result !== 'VALID') throw httpError(400, 'Recherche refusée par Amazon : ' + phrase);
+        const startNode = { '@type': 'com.amazon.alexa.behaviors.model.OpaquePayloadOperationNode', type: validate.type, operationPayload: res.operationPayload };
+        await call('sendSequenceCommand', serial, { '@type': 'com.amazon.alexa.behaviors.model.Sequence', startNode });
+    }
+
+    let routines = [];
+    async function loadRoutines() {
+        routines = await call('getAutomationRoutines');
+        const list = lib.routineList(routines);
+        notify({ event: 'routines', routines: list });
+        return list;
+    }
+
+    async function createNotification(serial, type, label, whenText) {
+        const when = lib.parseWhen(whenText, now());
+        if (!when) throw httpError(400, 'Heure invalide : « ' + (whenText || '') + ' » (HH:MM, AAAA-MM-JJ HH:MM ou +minutes)');
+        const n = alexa.createNotificationObject(serial, type, label, when);
+        if (!n) throw httpError(404, 'Appareil inconnu : ' + serial);
+        await call('createNotification', n);
+        setTimer(() => pollNotifications().catch(() => {}), 3000);
+        return { when: lib.formatLocal(when) };
+    }
+
+    // Actions of POST /action. Each takes the request body; the device is already checked.
+    const ACTIONS = {
+        speak: (b) => {
+            const parts = lib.splitSpeech(b.text);
+            if (parts.length === 0) throw httpError(400, 'Message vide');
+            return withVolume(b.serial, b.volume, parts.map((p) => alexa.createSequenceNode('speak', p, b.serial)));
+        },
+        announce: (b) => withVolume(b.serial, b.volume, [announcementNode(requireText(b.text), b.serial)]),
+        ssml: (b) => {
+            const text = String(b.text || '').trim();
+            return withVolume(b.serial, b.volume, [alexa.createSequenceNode('ssml', text.startsWith('<speak>') ? text : '<speak>' + text + '</speak>', b.serial)]);
+        },
+        textCommand: (b) => withVolume(b.serial, b.volume, [alexa.createSequenceNode('textCommand', requireText(b.text), b.serial)]),
+        announceAll: (b) => {
+            const all = devices().map((d) => d.serial);
+            return sendNodes(b.serial, [announcementNode(requireText(b.text), all)]);
+        },
+        push: (b) => sendNodes(b.serial, [alexa.createSequenceNode('notification', { title: ANNOUNCE_TITLE, text: requireText(b.text) }, b.serial)]),
+        volume: (b) => {
+            const v = lib.parseVolume(b.volume);
+            if (v === null) throw httpError(400, 'Volume invalide : ' + b.volume);
+            return withVolume(b.serial, v, []);
+        },
+        play: (b) => media(b.serial, 'play'),
+        pause: (b) => media(b.serial, 'pause'),
+        next: (b) => media(b.serial, 'next'),
+        previous: (b) => media(b.serial, 'previous'),
+        forward: (b) => media(b.serial, 'forward'),
+        rewind: (b) => media(b.serial, 'rewind'),
+        repeat: (b) => media(b.serial, 'repeat', b.value === 'on' || b.value === true),
+        shuffle: (b) => media(b.serial, 'shuffle', b.value === 'on' || b.value === true),
+        radio: async (b) => {
+            const id = String(b.value || '').trim();
+            if (!/^[sp]\d+$/.test(id)) throw httpError(400, 'Identifiant TuneIn invalide : ' + id + ' (ex. s6566)');
+            await call('setTunein', b.serial, id, id.startsWith('p') ? 'program' : 'station');
+            refreshPlayerSoon(b.serial);
+        },
+        music: async (b) => {
+            await playSearch(b.serial, b.value || 'AMAZON_MUSIC', requireText(b.text));
+            refreshPlayerSoon(b.serial);
+        },
+        routine: async (b) => {
+            if (routines.length === 0) await loadRoutines();
+            const r = routines.find((x) => x.automationId === b.value);
+            if (!r) throw httpError(404, 'Routine inconnue : ' + b.value + ' (synchronisez les appareils)');
+            await call('executeAutomationRoutine', b.serial, r);
+        },
+        reminder: (b) => createNotification(b.serial, 'Reminder', requireText(b.text), b.when),
+        alarm: (b) => createNotification(b.serial, 'Alarm', null, b.when),
+        deleteAlarms: async (b) => {
+            const res = await call('getNotifications', false);
+            const type = b.value === 'Reminder' ? 'Reminder' : 'Alarm';
+            const list = ((res && res.notifications) || []).filter((n) => n.deviceSerialNumber === b.serial && n.type === type);
+            for (const n of list) await call('deleteNotification', n);
+            setTimer(() => pollNotifications().catch(() => {}), 3000);
+            return { deleted: list.length };
+        },
+    };
+
+    async function media(serial, command, value) {
+        await call('sendCommand', serial, command, value);
+        refreshPlayerSoon(serial);
+    }
+
+    async function action(body) {
+        const fn = ACTIONS[body && body.action];
+        if (!fn) throw httpError(400, 'Action inconnue : ' + (body && body.action));
+        requireDevice(body.serial);
+        return (await fn(body)) || {};
     }
 
     function reloadDevices() {
@@ -154,11 +261,57 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         });
     }
 
-    function volumes() {
-        if (state.state !== 'ok') return Promise.reject(httpError(503, 'Session Amazon non connectée (' + state.state + ')'));
-        return new Promise((resolve, reject) => {
-            alexa.getAllDeviceVolumes((err, res) => (err ? reject(err) : resolve(lib.volumesBySerial(res))));
-        });
+    async function volumes() {
+        if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+        return lib.volumesBySerial(await call('getAllDeviceVolumes'));
+    }
+
+    // --- Polling: only changes are posted to Jeedom
+    const lastPlayer = {};
+    let lastNotifications = '';
+
+    async function pollPlayer(serial) {
+        const p = lib.parsePlayer(await call('getPlayerInfo', serial));
+        const json = JSON.stringify(p);
+        if (lastPlayer[serial] !== json) {
+            lastPlayer[serial] = json;
+            notify({ event: 'player', serial, player: p });
+        }
+    }
+
+    function refreshPlayerSoon(serial) {
+        setTimer(() => pollPlayer(serial).catch((e) => log.debug('Player ' + serial + ': ' + e.message)), 2500);
+    }
+
+    async function pollNotifications() {
+        const list = devices().filter((d) => d.alarms || d.reminders).map((d) => d.serial);
+        if (list.length === 0) return;
+        const next = lib.nextNotifications(await call('getNotifications', false), list, now());
+        const json = JSON.stringify(next);
+        if (json !== lastNotifications) {
+            lastNotifications = json;
+            notify({ event: 'notifications', devices: next });
+        }
+    }
+
+    let polling = false;
+    function startPolling() {
+        if (polling) return;
+        polling = true;
+        const players = () => {
+            if (state.state !== 'ok') return;
+            for (const d of devices().filter((x) => x.music && x.online)) {
+                pollPlayer(d.serial).catch((e) => log.debug('Player ' + d.serial + ': ' + e.message));
+            }
+        };
+        const notifications = () => {
+            if (state.state === 'ok') pollNotifications().catch((e) => log.debug('Notifications: ' + e.message));
+        };
+        setRepeat(players, PLAYER_POLL);
+        setRepeat(notifications, NOTIFICATIONS_POLL);
+        players();
+        notifications();
+        loadRoutines().catch((e) => log.warning('Routines: ' + e.message));
     }
 
     async function handle(method, url, body) {
@@ -167,9 +320,10 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             case 'GET /status': return Object.assign({}, state);
             case 'GET /devices': return reloadDevices();
             case 'GET /volumes': return volumes();
-            case 'POST /speak': return speak(body);
-            case 'POST /announce': return announce(body);
-            case 'POST /volume': return setVolume(body);
+            case 'GET /routines':
+                if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+                return loadRoutines();
+            case 'POST /action': return action(body);
             default: throw httpError(404, 'Route inconnue : ' + route);
         }
     }

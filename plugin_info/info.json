@@ -1,13 +1,22 @@
 {
   "id": "alexavoix",
   "name": "Alexa Voix",
-  "description": "Fait parler les enceintes Amazon Echo depuis Jeedom : texte lu par Alexa, annonce, volume. Connexion au compte Amazon par une page de connexion (pas de cookie à copier), session renouvelée automatiquement. Remplace les commandes « Faire parler Alexa » et « Lancer une annonce » du plugin Alexa-API, compatible Debian 12.",
+  "description": "Remplace les plugins Alexa-API et Alexa - Amazon Music (non maintenus) : faire parler les Echo, annonces, commandes vocales, volume, lecture musicale (Amazon Music, Spotify, radios TuneIn), routines, rappels et alarmes. Connexion unique au compte Amazon par la page de connexion d'Amazon, session renouvelée automatiquement (pas de cookie à recopier). Compatible Debian 12.",
   "licence": "AGPL",
   "author": "ellipse2v",
   "require": "4.4",
   "category": "communication",
-  "language": ["fr_FR"],
-  "compatibility": ["miniplus", "smart", "rpi", "docker", "diy", "v4"],
+  "language": [
+    "fr_FR"
+  ],
+  "compatibility": [
+    "miniplus",
+    "smart",
+    "rpi",
+    "docker",
+    "diy",
+    "v4"
+  ],
   "hasDependency": true,
   "hasOwnDeamon": true,
   "maxDependancyInstallTime": 20,

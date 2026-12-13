@@ -1,14 +1,16 @@
 # Plugin Alexa Voix
 
-Le plugin **Alexa Voix** (`alexavoix`) fait parler vos enceintes Amazon Echo depuis Jeedom :
+Le plugin **Alexa Voix** (`alexavoix`) pilote vos enceintes Amazon Echo depuis Jeedom : parole, annonces, commandes
+vocales, volume, musique (Amazon Music, Spotify..., radios TuneIn), routines, rappels et alarmes.
 
-- **Faire parler Alexa** : l'Echo lit un texte avec sa voix ;
-- **Lancer une annonce** : le texte est diffusé comme une annonce Alexa (petit carillon avant) ;
-- **Volume** : curseur de 0 à 100, avec l'état du volume relu toutes les 30 minutes.
+Il remplace les plugins **Alexa-API** (`alexaapi`) et **Alexa - Amazon Music** (`alexaamazonmusic`), qui ne sont
+plus maintenus et dont la génération de cookie ne fonctionne plus sous Debian 12. Les commandes gardent les noms et
+identifiants d'Alexa-API, pour passer facilement de l'un à l'autre.
 
-Il remplace ces commandes du plugin Alexa-API (`alexaapi`), qui n'est plus maintenu et dont la génération de cookie
-ne fonctionne plus sous Debian 12. La connexion à Amazon se fait une seule fois par une page de connexion ouverte par
-le plugin ; la session est ensuite renouvelée automatiquement.
+**Pas de cookie à gérer** : vous vous connectez une seule fois sur la vraie page de connexion d'Amazon ; Jeedom est
+alors enregistré comme une application Alexa et sa session se renouvelle automatiquement. Il n'existe pas d'API
+officielle d'Amazon pour faire parler un Echo : si Amazon annule la session (mot de passe changé, contrôle de
+sécurité), Jeedom affiche un message et il suffit de se reconnecter une fois.
 
 ## Installation
 
@@ -48,19 +50,52 @@ reconnecter.
 
 Un équipement par Echo, nommé comme dans l'application Alexa (si ce nom est déjà pris, « (alexavoix) » est ajouté :
 renommez-le librement, le plugin ne le change plus). Le bouton **Synchroniser les appareils** ajoute les Echo installés
-depuis.
+depuis et relit la liste des routines. Les commandes de musique, d'alarmes et de rappels ne sont créées que sur les
+Echo qui les gèrent.
 
-| Commande | Type | Rôle |
-| --- | --- | --- |
-| Faire parler Alexa | action message | Lit le *message*. Le *titre* accepte un volume de 0 à 100 appliqué juste avant. |
-| Lancer une annonce | action message | Diffuse le *message* en annonce. Même usage du *titre*. |
-| Volume | action curseur | Règle le volume. |
-| Volume état | info numérique | Dernier volume connu (relu toutes les 30 minutes). |
-| En ligne | info binaire | L'Echo est joignable par Amazon. |
-| Rafraîchir | action | Relit la liste des appareils et les volumes. |
+### Parole
+
+| Commande | Rôle | Champ *titre* | Champ *message* |
+| --- | --- | --- | --- |
+| Faire parler Alexa | L'Echo lit le texte | volume 0-100 (facultatif) | texte |
+| Lancer une annonce | Annonce avec carillon | volume 0-100 (facultatif) | texte |
+| Faire parler Alexa en SSML | Texte SSML (pauses, chuchotement...) | volume (facultatif) | `<speak>...</speak>` |
+| Parler à Alexa | Comme si on parlait à l'Echo (« quel temps fait-il ») | volume (facultatif) | demande |
+| Lancer une annonce générale | Annonce sur tous les Echo | | texte |
+| Notification push | Notification sur le téléphone (application Alexa) | | texte |
+| Lancer une routine | Lance une routine de l'application Alexa (liste) | | |
 
 Les textes longs sont découpés en phrases de 250 caractères au plus (limite d'Alexa). Le volume passé dans le titre
 reste appliqué après le message.
+
+### Volume
+
+| Commande | Rôle |
+| --- | --- |
+| Volume | Curseur 0-100 |
+| Volume Info | Dernier volume connu (relu toutes les 30 minutes) |
+| En ligne | L'Echo est joignable par Amazon |
+
+### Musique (ex-plugin Alexa - Amazon Music)
+
+| Commande | Rôle |
+| --- | --- |
+| Play, Pause, Next, Previous | Lecteur |
+| Rwd, Fwd, Repeat On/Off, Shuffle On/Off | Lecteur (commandes masquées par défaut) |
+| Ecouter une playlist, Ecouter une piste musicale | *Message* : ce qu'il faut jouer (« Daft Punk », « ma playlist Running »). *Titre* : service (`AMAZON_MUSIC` par défaut, `SPOTIFY`, `DEEZER`...) |
+| Ecouter une radio | Liste de radios TuneIn (Europe 1, RTL, Nostalgie). Ajoutez les vôtres dans la configuration de la commande, *Valeurs possibles* : `identifiant|nom`, l'identifiant `s...` se trouve dans l'adresse de la radio sur tunein.com |
+| Etat lecture, Titre, Artiste, Album, Fournisseur de musique, Pochette, Durée, Position, Répétition, Aléatoire | Infos du lecteur, relues toutes les minutes et juste après chaque commande |
+
+### Rappels et alarmes
+
+| Commande | Rôle |
+| --- | --- |
+| Envoyer un rappel | *Titre* : heure, *message* : texte du rappel |
+| Lancer une alarme | *Titre* : heure |
+| Supprimer les alarmes | Supprime les alarmes de l'Echo (masquée par défaut) |
+| Prochaine Alarme, Prochaine Alarme Musicale, Prochain Minuteur, Prochain Rappel, Libellé du prochain rappel | Date « AAAA-MM-JJ HH:MM », relue toutes les 5 minutes |
+
+L'heure s'écrit `HH:MM` (aujourd'hui, ou demain si l'heure est passée), `AAAA-MM-JJ HH:MM`, ou `+N` pour dans N minutes.
 
 Exemple dans un scénario (bloc action) :
 
@@ -68,16 +103,24 @@ Exemple dans un scénario (bloc action) :
 - titre : `80`
 - message : `Intrusion détectée au rez-de-chaussée`
 
+### Ce qui n'est pas repris
+
+Les widgets « Player » et « Playlist » d'Alexa-API, les boutons de volume fixe (0, 20, 40...), l'affichage de l'heure
+des Echo Dot, le dernier dialogue avec Alexa et le plugin Alexa Smarthome. Le curseur *Volume* et les infos du lecteur
+remplacent les premiers.
+
 ## Passer du plugin Alexa-API à Alexa Voix
 
 1. Installez Alexa Voix, connectez le compte Amazon, vérifiez que **Faire parler Alexa** fonctionne avec le bouton
    *Tester* de la commande.
-2. Ouvrez **Outils → Remplacer** : choisissez comme source les commandes « Faire parler Alexa » et « Lancer une
-   annonce » de l'équipement Alexa-API, et comme cible les commandes du même nom de l'équipement Alexa Voix. Jeedom
-   met à jour les scénarios, designs et interactions qui les utilisent.
-3. Ouvrez les scénarios concernés et vérifiez les blocs : avec Alexa-API, le volume se réglait dans d'autres champs ;
-   avec Alexa Voix, il se met dans le champ *titre*.
-4. Lancez un scénario de test, puis désactivez le plugin Alexa-API (et désinstallez-le quand tout fonctionne).
+2. Ouvrez **Outils → Remplacer** : choisissez comme source l'équipement Alexa-API (et Amazon Music s'il existe) et
+   comme cible l'équipement Alexa Voix du même Echo. Les commandes ayant les mêmes noms, Jeedom les associe et met à
+   jour les scénarios, designs et interactions qui les utilisent.
+3. Ouvrez les scénarios concernés et vérifiez les blocs : avec Alexa-API, le volume se réglait dans un champ à part ;
+   avec Alexa Voix, il se met dans le champ *titre*. Les commandes « Ecouter une playlist » et « Ecouter une piste
+   musicale » prennent maintenant un texte libre au lieu d'une liste.
+4. Lancez un scénario de test, puis désactivez les plugins Alexa-API et Amazon Music (et désinstallez-les quand tout
+   fonctionne).
 
 Pour une alarme, gardez une autre voie d'alerte (Telegram, sirène) : Alexa dépend d'Amazon et d'Internet.
 

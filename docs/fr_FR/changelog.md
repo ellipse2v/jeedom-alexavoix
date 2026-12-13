@@ -2,5 +2,8 @@
 
 ## 2026-12-13
 
-- Première version : commandes « Faire parler Alexa », « Lancer une annonce » et volume pour chaque Echo,
-  connexion au compte Amazon par page de connexion, démon Node.js (bibliothèque alexa-remote2).
+- Première version, remplace Alexa-API et Alexa - Amazon Music : parole, annonces, SSML, commandes vocales, annonce
+  générale, notification push, volume, lecteur de musique (Amazon Music, Spotify..., radios TuneIn), routines,
+  rappels, alarmes et prochains rappels / alarmes / minuteurs. Mêmes identifiants de commandes qu'Alexa-API.
+- Connexion au compte Amazon par la page de connexion d'Amazon, session renouvelée automatiquement ; démon Node.js
+  (bibliothèque alexa-remote2).
