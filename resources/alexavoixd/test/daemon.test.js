@@ -381,3 +381,27 @@ test('an action Amazon holds too long is answered before Jeedom gives up', async
     await assert.rejects(pending, (e) => e.statusCode === 504 && /ne répond pas/.test(e.message));
     late(null); // answered later: no crash, no second reply
 });
+
+test('repeated clicks: one request to Amazon, actions of an Echo in turn', async () => {
+    const { alexa, daemon } = setup({ localCookie: 'c' });
+    alexa.initCallback();
+    const pending = [];
+    alexa.sendSequenceCommand = (serial, seq, cb) => { alexa.sent.push({ serial, seq }); pending.push(cb); };
+    const body = { serial: 'S1', action: 'sound', value: 'amzn1.sound.lion' };
+    const a = act(daemon, body);
+    const b = act(daemon, Object.assign({}, body));
+    const c = act(daemon, { serial: 'S1', action: 'speak', text: 'bonjour' });
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(alexa.sent.length, 1, 'same sound sent once, speech waits');
+    pending.shift()(null);
+    await Promise.all([a, b]);
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(alexa.sent.length, 2, 'speech sent after the sound');
+    pending.shift()(null);
+    await c;
+    const d = act(daemon, body);
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(alexa.sent.length, 3, 'same sound can be played again once done');
+    pending.shift()(null);
+    await d;
+});

@@ -305,7 +305,29 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         const fn = ACTIONS[body && body.action];
         if (!fn) throw httpError(400, 'Action inconnue : ' + (body && body.action));
         requireDevice(body.serial);
-        return (await answerWithin(Promise.resolve().then(() => fn(body)), body.action)) || {};
+        return (await answerWithin(queued(body, () => fn(body)), body.action)) || {};
+    }
+
+    // Repeated clicks: Amazon throttles an account that sends several sequences at once. The actions of an Echo
+    // run one after the other, and an action identical to one still pending is not sent again.
+    const pendingActions = new Map();
+    const deviceQueues = new Map();
+    function queued(body, run) {
+        const key = JSON.stringify(body);
+        if (pendingActions.has(key)) {
+            log.info(body.action + ': same command already pending, not sent again');
+            return pendingActions.get(key);
+        }
+        const previous = deviceQueues.get(body.serial) || Promise.resolve();
+        const p = previous.catch(() => {}).then(run);
+        const tail = p.catch(() => {});
+        pendingActions.set(key, p);
+        deviceQueues.set(body.serial, tail);
+        tail.then(() => {
+            pendingActions.delete(key);
+            if (deviceQueues.get(body.serial) === tail) deviceQueues.delete(body.serial);
+        });
+        return p;
     }
 
     // Answers Jeedom before its own timeout; the request to Amazon goes on and its late error is logged.
