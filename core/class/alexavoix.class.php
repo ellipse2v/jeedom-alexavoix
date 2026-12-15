@@ -209,6 +209,9 @@ class alexavoix extends eqLogic {
       case 'sounds':
         self::updateListValue('sound', alexavoixDefs::listValue(isset($data['sounds']) && is_array($data['sounds']) ? $data['sounds'] : array()));
         break;
+      case 'lists':
+        self::updateLists(isset($data['lists']) && is_array($data['lists']) ? $data['lists'] : array());
+        break;
       case 'status':
         foreach (isset($data['devices']) && is_array($data['devices']) ? $data['devices'] : array() as $serial => $infos) {
           $eq = eqLogic::byLogicalId((string) $serial, __CLASS__);
@@ -333,6 +336,11 @@ class alexavoix extends eqLogic {
     } catch (Exception $e) {
       log::add(__CLASS__, 'warning', 'Routines et sons : ' . $e->getMessage());
     }
+    try {
+      self::updateLists(self::daemonRequest('GET', '/lists'));
+    } catch (Exception $e) {
+      log::add(__CLASS__, 'warning', 'Listes : ' . $e->getMessage());
+    }
     return $created;
   }
 
@@ -353,6 +361,69 @@ class alexavoix extends eqLogic {
       self::refreshVolumes();
     } catch (Exception $e) {
       log::add(__CLASS__, 'debug', 'Volumes : ' . $e->getMessage());
+    }
+  }
+
+  /*     * ************** Alexa lists (shopping, to-do...) ************* */
+
+  public function isLists() {
+    return $this->getConfiguration('kind') === 'lists';
+  }
+
+  // "Listes Alexa" equipment: one item info, one count and add / remove actions per list, created as lists appear.
+  public static function updateLists(array $lists) {
+    $eq = eqLogic::byLogicalId('lists', __CLASS__);
+    if (!is_object($eq)) {
+      if (count($lists) == 0) {
+        return;
+      }
+      $eq = new alexavoix();
+      $eq->setEqType_name(__CLASS__);
+      $eq->setLogicalId('lists');
+      $eq->setIsEnable(1);
+      $eq->setIsVisible(1);
+      $eq->setName('Listes Alexa');
+      $eq->setConfiguration('kind', 'lists');
+      try {
+        $eq->save();
+      } catch (Exception $e) {
+        $eq->setName('Listes Alexa (alexavoix)');
+        $eq->save();
+      }
+    }
+    foreach ($lists as $list) {
+      if (!isset($list['id'], $list['name'])) {
+        continue;
+      }
+      $key = alexavoixDefs::listKey($list);
+      foreach (alexavoixDefs::listCommands($list) as $def) {
+        $cmd = $eq->getCmd(null, $def['logicalId']);
+        if (!is_object($cmd)) {
+          $cmd = new alexavoixCmd();
+          $cmd->setLogicalId($def['logicalId']);
+          $cmd->setEqLogic_id($eq->getId());
+          $cmd->setName($def['name']);
+          $cmd->setType($def['type']);
+          $cmd->setSubType($def['subType']);
+          $cmd->setIsVisible($def['isVisible'] ?? 1);
+          if (isset($def['icon'])) {
+            $cmd->setDisplay('icon', '<i class="' . $def['icon'] . '"></i>');
+          }
+          foreach ($def['display'] ?? array() as $k => $v) {
+            $cmd->setDisplay($k, $v);
+          }
+        }
+        if ($cmd->getConfiguration('listId') !== $list['id']) {
+          $cmd->setConfiguration('listId', $list['id']);
+          $cmd->save();
+        }
+      }
+      $names = array();
+      foreach (isset($list['items']) && is_array($list['items']) ? $list['items'] : array() as $item) {
+        $names[] = (string) $item['name'];
+      }
+      $eq->checkAndUpdateCmd('items_' . $key, implode(', ', $names));
+      $eq->checkAndUpdateCmd('count_' . $key, count($names));
     }
   }
 
@@ -504,12 +575,25 @@ class alexavoix extends eqLogic {
     $online = $this->getCmd('info', $smarthome ? 'reachable' : 'onLine');
     $replace['#online_id#'] = is_object($online) ? $online->getId() : '';
     $replace['#online#'] = is_object($online) && in_array($online->execCmd(), array('0', 0, false), true) ? '0' : '1';
-    $replace['#alexavoix#'] = $smarthome ? alexavoixWidget::smarthomeHtml($cmds) : alexavoixWidget::html($cmds, (bool) $this->getConfiguration('group', 0));
+    if ($this->isLists()) {
+      $names = array();
+      foreach ($this->getCmd('info') as $cmd) {
+        if (strpos($cmd->getLogicalId(), 'items_') === 0) {
+          $names[substr($cmd->getLogicalId(), 6)] = $cmd->getName();
+        }
+      }
+      $replace['#alexavoix#'] = alexavoixWidget::listsHtml($cmds, $names);
+    } else {
+      $replace['#alexavoix#'] = $smarthome ? alexavoixWidget::smarthomeHtml($cmds) : alexavoixWidget::html($cmds, (bool) $this->getConfiguration('group', 0));
+    }
     return $this->postToHtml($_version, template_replace($replace, getTemplate('core', jeedom::versionAlias($_version), 'alexavoix', 'alexavoix')));
   }
 
   // Creates the missing commands for the capabilities of the Echo; existing commands keep the user's settings.
   public function postSave() {
+    if ($this->isLists()) {
+      return;
+    }
     if ($this->isSmarthome()) {
       $defs = alexavoixDefs::smarthomeCommands(explode(',', $this->getConfiguration('actions', '')));
     } else {
@@ -576,8 +660,32 @@ class alexavoixCmd extends cmd {
       alexavoix::refreshSmarthome(array($eq));
       return;
     }
+    if ($eq->isLists()) {
+      $req = alexavoixDefs::listRequest($this->getLogicalId(), $this->getConfiguration('listId'), is_array($_options) ? $_options : array());
+      if ($req !== null) {
+        alexavoix::updateLists(alexavoix::daemonRequest('POST', $req[0], $req[1]));
+      }
+      return;
+    }
     if ($this->getLogicalId() == 'refresh') {
       alexavoix::syncDevices();
+      return;
+    }
+    // Mute: volume 0, the previous volume is kept to put the sound back.
+    if (in_array($this->getLogicalId(), array('mute', 'unmute'), true)) {
+      $info = $eq->getCmd('info', 'volumeinfo');
+      $current = is_object($info) ? (int) $info->execCmd() : 0;
+      if ($this->getLogicalId() == 'mute') {
+        if ($current > 0) {
+          $eq->setConfiguration('mute_volume', $current);
+          $eq->save(true);
+        }
+        $volume = 0;
+      } else {
+        $volume = $current > 0 ? $current : (int) $eq->getConfiguration('mute_volume', 30);
+      }
+      alexavoix::daemonRequest('POST', '/action', alexavoixDefs::actionBody('volume', $eq->getLogicalId(), array('slider' => $volume)));
+      $eq->checkAndUpdateCmd('volumeinfo', $volume);
       return;
     }
     $body = alexavoixDefs::actionBody($this->getLogicalId(), $eq->getLogicalId(), is_array($_options) ? $_options : array());

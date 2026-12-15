@@ -120,6 +120,7 @@ SSML : Amazon n'accepte que des fichiers MP3 en HTTPS, avec un certificat valide
 | --- | --- |
 | Volume | Curseur 0-100 |
 | Volume Info | Dernier volume connu (relu toutes les 30 minutes) |
+| Couper le son / Remettre le son | Volume à 0, puis retour au volume d'avant (bouton haut-parleur du widget) |
 | En ligne | L'Echo est joignable par Amazon |
 
 ### Musique (ex-plugin Alexa - Amazon Music)
@@ -174,9 +175,26 @@ chaque appareil de la maison connectée d'Alexa : prises, ampoules, thermostats,
 marques, comme NOUS ou Tapo). Activez ceux que vous voulez piloter depuis Jeedom. N'activez pas les équipements Jeedom
 que vous avez vous-même envoyés à Alexa (plugin Alexa officiel) : ce serait une boucle.
 
-Selon l'appareil : Allumer, Eteindre, Régler la luminosité, Régler le pourcentage, Régler la consigne, Rafraîchir, et
-les infos Etat, Luminosité, Pourcentage, Température, Consigne, Détection, Joignable, Valeur (créées quand Amazon envoie
+Selon l'appareil : Allumer, Eteindre, Régler la luminosité, Régler le pourcentage, Régler la consigne, Verrouiller /
+Déverrouiller (serrures, expérimental), Rafraîchir, et les infos Etat, Luminosité, Pourcentage, Température, Consigne,
+Détection, Joignable, Valeur, Verrouillé (créées quand Amazon envoie
 la valeur pour la première fois). Les états sont relus toutes les 5 minutes et après chaque action.
+
+### Listes Alexa (courses, tâches)
+
+L'équipement **Listes Alexa** est créé tout seul dès qu'Amazon envoie vos listes (liste de courses, liste de tâches et
+vos propres listes). Pour chaque liste :
+
+| Commande | Rôle |
+| --- | --- |
+| *Nom de la liste* (info) | Articles à faire, séparés par des virgules |
+| Nombre *liste* (info) | Nombre d'articles |
+| Ajouter à *liste* | Ajoute l'article du champ *message* |
+| Retirer de *liste* | Retire l'article du champ *message* (majuscules et accents ignorés) |
+
+Le widget montre les articles (croix pour en retirer un) et un champ pour en ajouter. Les listes sont relues toutes les
+15 minutes, et aussitôt quand vous les changez à la voix ou dans l'application si la connexion temps réel est active.
+Exemple de scénario : « Plus de lait » détecté par un capteur → `[Maison][Listes Alexa][Ajouter à Courses]` avec *lait*.
 
 ### Ce qui n'est pas repris
 

@@ -71,6 +71,8 @@ class alexavoixDefs {
       array('logicalId' => 'volumeinfo', 'name' => 'Volume Info', 'type' => 'info', 'subType' => 'numeric', 'unite' => '%', 'isVisible' => 0),
       array('logicalId' => 'volume', 'name' => 'Volume', 'type' => 'action', 'subType' => 'slider', 'action' => 'volume', 'input' => 'slider',
         'link' => 'volumeinfo', 'minValue' => 0, 'maxValue' => 100),
+      array('logicalId' => 'mute', 'name' => 'Couper le son', 'type' => 'action', 'subType' => 'other', 'isVisible' => 0),
+      array('logicalId' => 'unmute', 'name' => 'Remettre le son', 'type' => 'action', 'subType' => 'other', 'isVisible' => 0),
       array('logicalId' => 'onLine', 'name' => 'En ligne', 'type' => 'info', 'subType' => 'binary', 'isVisible' => 0),
       // Music player (plugin Alexa - Amazon Music)
       array('logicalId' => 'state', 'name' => 'Etat lecture', 'type' => 'info', 'subType' => 'string', 'cap' => 'music'),
@@ -118,7 +120,7 @@ class alexavoixDefs {
   const ICONS = array(
     'speak' => 'fas fa-comment-dots', 'announcement' => 'fas fa-bullhorn', 'speakssml' => 'fas fa-code',
     'textCommand' => 'fas fa-microphone', 'announcementgroup' => 'fas fa-broadcast-tower', 'push' => 'fas fa-mobile-alt',
-    'routine' => 'fas fa-list-ol', 'volumeinfo' => 'fas fa-volume-up', 'volume' => 'fas fa-volume-up', 'onLine' => 'fas fa-wifi',
+    'routine' => 'fas fa-list-ol', 'volumeinfo' => 'fas fa-volume-up', 'volume' => 'fas fa-volume-up', 'mute' => 'fas fa-volume-mute', 'unmute' => 'fas fa-volume-up', 'onLine' => 'fas fa-wifi',
     'state' => 'fas fa-music', 'title' => 'fas fa-compact-disc', 'subText1' => 'fas fa-user', 'subText2' => 'fas fa-record-vinyl',
     'providerName' => 'fas fa-headphones', 'url' => 'far fa-image', 'mediaLength' => 'fas fa-hourglass-half',
     'mediaProgress' => 'fas fa-hourglass-start', 'repeat' => 'fas fa-redo', 'shuffle' => 'fas fa-random',
@@ -166,6 +168,7 @@ class alexavoixDefs {
     'detection' => array('name' => 'Détection', 'subType' => 'binary', 'icon' => 'fas fa-eye'),
     'reachable' => array('name' => 'Joignable', 'subType' => 'binary', 'icon' => 'fas fa-wifi'),
     'range' => array('name' => 'Valeur', 'subType' => 'numeric', 'icon' => 'fas fa-tachometer-alt'),
+    'lock' => array('name' => 'Verrouillé', 'subType' => 'binary', 'icon' => 'fas fa-lock'),
   );
 
   // Action commands of a smart home device from the actions Amazon lists for it.
@@ -189,14 +192,61 @@ class alexavoixDefs {
       $defs[] = array('logicalId' => 'setTargetTemperature', 'name' => 'Régler la consigne', 'type' => 'action', 'subType' => 'slider', 'link' => 'targetSetpoint',
         'minValue' => 5, 'maxValue' => 30, 'icon' => 'fas fa-thermometer-three-quarters');
     }
+    if (in_array('setLockState', $actions) || in_array('lockAction', $actions)) {
+      $defs[] = array('logicalId' => 'lock', 'name' => 'Verrouiller', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-lock');
+      $defs[] = array('logicalId' => 'unlock', 'name' => 'Déverrouiller', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-lock-open');
+    }
     $defs[] = array('logicalId' => 'refresh', 'name' => 'Rafraîchir', 'type' => 'action', 'subType' => 'other', 'icon' => 'fas fa-sync');
     return $defs;
+  }
+
+  /* ---------------- Alexa lists (shopping, to-do...) ---------------- */
+
+  // Short key of a list in command logicalIds: courses, taches, or a hash for the user's own lists.
+  public static function listKey(array $list) {
+    $type = isset($list['type']) ? $list['type'] : '';
+    if ($type == 'SHOPPING_LIST') {
+      return 'courses';
+    }
+    if ($type == 'TO_DO_LIST') {
+      return 'taches';
+    }
+    return substr(md5((string) $list['id']), 0, 8);
+  }
+
+  // Commands of a list on the "Listes Alexa" equipment.
+  public static function listCommands(array $list) {
+    $k = self::listKey($list);
+    $n = (string) $list['name'];
+    return array(
+      array('logicalId' => 'items_' . $k, 'name' => $n, 'type' => 'info', 'subType' => 'string', 'icon' => 'fas fa-list-ul'),
+      array('logicalId' => 'count_' . $k, 'name' => 'Nombre ' . $n, 'type' => 'info', 'subType' => 'numeric', 'isVisible' => 0),
+      array('logicalId' => 'add_' . $k, 'name' => 'Ajouter à ' . $n, 'type' => 'action', 'subType' => 'message', 'icon' => 'fas fa-plus',
+        'display' => array('title_disable' => 1, 'message_placeholder' => 'Article')),
+      array('logicalId' => 'remove_' . $k, 'name' => 'Retirer de ' . $n, 'type' => 'action', 'subType' => 'message', 'icon' => 'fas fa-minus',
+        'display' => array('title_disable' => 1, 'message_placeholder' => 'Article'), 'isVisible' => 0),
+    );
+  }
+
+  // Daemon route and body of a list command; null for other commands.
+  public static function listRequest($logicalId, $listId, array $options) {
+    if (!preg_match('/^(add|remove)_/', $logicalId, $m)) {
+      return null;
+    }
+    $text = isset($options['message']) ? trim((string) $options['message']) : '';
+    if ($text === '') {
+      throw new Exception('Article vide');
+    }
+    return array('/lists/' . $m[1], array('list' => $listId, 'text' => $text));
   }
 
   // Daemon request body (POST /smarthome/action) of a smart home action; null when nothing is sent.
   public static function smarthomeBody($logicalId, $entityId, array $options) {
     if (in_array($logicalId, array('turnOn', 'turnOff'), true)) {
       return array('id' => $entityId, 'action' => $logicalId);
+    }
+    if (in_array($logicalId, array('lock', 'unlock'), true)) {
+      return array('id' => $entityId, 'action' => 'setLockState', 'value' => $logicalId == 'lock' ? 'LOCKED' : 'UNLOCKED');
     }
     if (in_array($logicalId, array('setBrightness', 'setPercentage', 'setTargetTemperature'), true)) {
       $v = isset($options['slider']) ? $options['slider'] : null;

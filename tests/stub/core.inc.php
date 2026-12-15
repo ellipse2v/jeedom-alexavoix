@@ -94,6 +94,7 @@ class cmd extends stubEntity {
   public static $all = array();
   public static $nextId = 100;
   public $value = null;
+  public function execCmd() { return $this->value; }
   public function save() {
     if ($this->getId() === null) {
       $this->setId(self::$nextId++);

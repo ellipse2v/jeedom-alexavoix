@@ -47,7 +47,7 @@ foreach (array('speak' => 'Faire parler Alexa', 'announcement' => 'Lancer une an
 }
 foreach ($defs as $d) {
   if (isset($d['link'])) check($d['logicalId'] . ' link refers to an earlier info', array_search($d['link'], $ids) < array_search($d['logicalId'], $ids));
-  if ($d['type'] == 'action' && $d['logicalId'] != 'refresh') check($d['logicalId'] . ' has a daemon action', isset($d['action']));
+  if ($d['type'] == 'action' && !in_array($d['logicalId'], array('refresh', 'mute', 'unmute'))) check($d['logicalId'] . ' has a daemon action', isset($d['action']));
 }
 check('every command has an open source icon', count(array_filter($defs, function ($d) { return preg_match('/^fa[rs] fa-[a-z-]+$/', $d['icon']); })) == count($defs));
 $plain = array_column(alexavoixDefs::commandsFor(array()), 'logicalId');
@@ -166,7 +166,35 @@ check('routine sent', end($calls) == array('POST', '/action', array('serial' => 
 $salon->getCmd('action', 'volume')->execute(array('slider' => 30));
 check('volume sent', end($calls) == array('POST', '/action', array('serial' => 'S1', 'action' => 'volume', 'volume' => 30)));
 $salon->getCmd('action', 'refresh')->execute(array());
-check('refresh syncs devices, volumes, routines and sounds', array_column(array_slice($calls, -4), 1) == array('/devices', '/volumes', '/routines', '/sounds'));
+check('refresh syncs devices, volumes, routines, sounds and lists', array_column(array_slice($calls, -5), 1) == array('/devices', '/volumes', '/routines', '/sounds', '/lists'));
+// Mute keeps the volume to put it back.
+$salon->checkAndUpdateCmd('volumeinfo', 35);
+$salon->getCmd('action', 'mute')->execute(array());
+check('mute sets the volume to 0', end($calls) == array('POST', '/action', array('serial' => 'S1', 'action' => 'volume', 'volume' => 0)) && $salon->getCmd('info', 'volumeinfo')->value === 0);
+$salon->getCmd('action', 'unmute')->execute(array());
+check('unmute puts the volume back', end($calls) == array('POST', '/action', array('serial' => 'S1', 'action' => 'volume', 'volume' => 35)));
+// Alexa lists.
+$listsData = array(array('id' => 'L1', 'name' => 'Courses', 'type' => 'SHOPPING_LIST', 'items' => array(array('id' => 'i1', 'name' => 'Lait'), array('id' => 'i2', 'name' => 'Œufs'))),
+  array('id' => 'L2', 'name' => 'Bricolage', 'type' => 'CUSTOM', 'items' => array()));
+alexavoix::handleEvent(array('event' => 'lists', 'lists' => $listsData));
+$leq = eqLogic::byLogicalId('lists', 'alexavoix');
+check('lists equipment created', is_object($leq) && $leq->isLists() && $leq->getName() == 'Listes Alexa');
+check('list items and count', $leq->getCmd('info', 'items_courses')->value === 'Lait, Œufs' && $leq->getCmd('info', 'count_courses')->value === 2);
+$k2 = alexavoixDefs::listKey($listsData[1]);
+check('own list gets a hashed key', strlen($k2) == 8 && is_object($leq->getCmd('action', 'add_' . $k2)));
+$calls = array();
+$before = alexavoix::$transport;
+alexavoix::$transport = function ($m, $p, $b) use (&$calls, $listsData) { $calls[] = array($m, $p, $b); return $listsData; };
+$leq->getCmd('action', 'add_courses')->execute(array('message' => 'Pain'));
+check('add to a list', end($calls) == array('POST', '/lists/add', array('list' => 'L1', 'text' => 'Pain')));
+$leq->getCmd('action', 'remove_courses')->execute(array('message' => 'Lait'));
+check('remove from a list', end($calls) == array('POST', '/lists/remove', array('list' => 'L1', 'text' => 'Lait')));
+check('empty item refused', throws(function () use ($leq) { $leq->getCmd('action', 'add_courses')->execute(array('message' => ' ')); }) == 'Article vide');
+alexavoix::$transport = $before;
+$lh = alexavoixWidget::listsHtml(array('items_courses' => array('id' => 5, 'value' => 'Lait, Œufs'), 'remove_courses' => array('id' => 6, 'value' => ''), 'add_courses' => array('id' => 7, 'value' => '')), array('courses' => 'Courses'));
+check('lists widget: removable items and add field', substr_count($lh, 'data-av-remove="6"') == 2 && strpos($lh, 'data-av-add="7"') !== false);
+check('smart home lock commands', in_array('lock', array_column(alexavoixDefs::smarthomeCommands(array('setLockState')), 'logicalId'))
+  && alexavoixDefs::smarthomeBody('unlock', 'e1', array()) == array('id' => 'e1', 'action' => 'setLockState', 'value' => 'UNLOCKED'));
 check('volumes stored', $cuisine->getCmd('info', 'volumeinfo')->value === 55);
 check('routines stored', $cuisine->getCmd('action', 'routine')->getConfiguration('listValue') === 'r2|Départ');
 

@@ -119,6 +119,12 @@ function fakeAlexa() {
         deleteNotification(n, cb) { this.deleted.push(n); cb(null); },
         httpsGet(path, cb, opts) { this.validated.push(JSON.parse(opts.data)); cb(null, { result: 'VALID', operationPayload: '{"ok":1}' }); },
         initDeviceState(cb) { cb(); },
+        lists: [{ listId: 'L1', listType: 'SHOPPING_LIST', listName: null }, { listId: 'L2', listType: 'CUSTOM', listName: 'Bricolage' }, { listId: 'L3', listType: 'TO_DO_LIST', archived: true }],
+        listItems: { L1: [{ itemId: 'i1', itemName: 'Lait', itemStatus: 'ACTIVE', version: 2 }, { itemId: 'i2', itemName: 'Pain', itemStatus: 'COMPLETE', version: 1 }], L2: [] },
+        getListsV2(cb) { cb(null, this.lists); },
+        getListItemsV2(id, opts, cb) { cb(null, this.listItems[id]); },
+        addListItem(id, opts, cb) { this.listItems[id].push({ itemId: 'n' + this.listItems[id].length, itemName: opts.value, itemStatus: 'ACTIVE', version: 1 }); cb(null); },
+        deleteListItem(id, itemId, opts, cb) { this.commands.push(['listDelete', id, itemId, opts.version]); this.listItems[id] = this.listItems[id].filter((i) => i.itemId !== itemId); cb(null); },
         getAllDeviceVolumes(cb) { cb(null, { volumes: [{ dsn: 'S1', speakerVolume: 25 }] }); },
     };
     return fake;
@@ -243,7 +249,7 @@ test('music, radio and routines', async () => {
 test('reminders, alarms and next notifications', async () => {
     const { alexa, daemon, events, repeats } = setup();
     alexa.initCallback();
-    assert.deepStrictEqual(repeats.map((r) => r[1]), [60000, 300000]);
+    assert.deepStrictEqual(repeats.map((r) => r[1]), [60000, 900000, 300000]);
     await new Promise((r) => setImmediate(r));
     const n = events.find((e) => e.event === 'notifications');
     assert.deepStrictEqual(n.devices.S1, {
@@ -404,4 +410,39 @@ test('repeated clicks: one request to Amazon, actions of an Echo in turn', async
     assert.strictEqual(alexa.sent.length, 3, 'same sound can be played again once done');
     pending.shift()(null);
     await d;
+});
+
+test('Alexa lists: read, add, remove by name', async () => {
+    const { daemon, alexa, events } = setup({ localCookie: 'c' });
+    alexa.initCallback();
+    await new Promise((r) => setImmediate(r));
+    const ev = events.filter((e) => e.event === 'lists').pop();
+    assert.deepStrictEqual(ev.lists, [
+        { id: 'L1', name: 'Courses', type: 'SHOPPING_LIST', items: [{ id: 'i1', name: 'Lait', version: 2 }] },
+        { id: 'L2', name: 'Bricolage', type: 'CUSTOM', items: [] },
+    ]);
+    const after = await daemon.handle('POST', '/lists/add', { list: 'L1', text: 'Œufs' });
+    assert.deepStrictEqual(after[0].items.map((i) => i.name), ['Lait', 'Œufs']);
+    await daemon.handle('POST', '/lists/remove', { list: 'L1', text: 'lait' });
+    assert.deepStrictEqual(alexa.commands.pop(), ['listDelete', 'L1', 'i1', 2]);
+    await assert.rejects(daemon.handle('POST', '/lists/remove', { list: 'L1', text: 'Beurre' }), (e) => e.statusCode === 404);
+    await assert.rejects(daemon.handle('POST', '/lists/add', { list: 'X', text: 'a' }), (e) => e.statusCode === 404);
+});
+
+test('players: only the active ones every minute, all of them every 15 minutes', async () => {
+    const { alexa, repeats } = setup({ localCookie: 'c' });
+    alexa.initCallback();
+    const asked = [];
+    alexa.getPlayerInfo = (serial, cb) => { asked.push(serial); cb(null, { playerInfo: { state: 'IDLE' } }); };
+    const players = repeats.find((r) => r[1] === 60000)[0];
+    players();
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(asked, [], 'nothing plays: no request');
+    alexa.getPlayerInfo = (serial, cb) => { asked.push(serial); cb(null, { playerInfo: { state: 'PLAYING' } }); };
+    for (let i = 0; i < 14; i++) players();
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(asked, ['S1'], 'sweep after 15 minutes');
+    players();
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(asked, ['S1', 'S1'], 'playing Echo polled every minute');
 });

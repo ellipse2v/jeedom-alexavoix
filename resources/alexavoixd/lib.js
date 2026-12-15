@@ -114,6 +114,29 @@ function soundList(answer) {
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// Alexa lists (shopping, to-do, own lists) from getListsV2 and the items of each list (getListItemsV2):
+// [{id, name, type, items: [{id, name, version}]}]; only the items still to do.
+const LIST_NAMES = { SHOPPING_ITEM: 'Courses', SHOPPING_LIST: 'Courses', TASK: 'Tâches', TO_DO_LIST: 'Tâches' };
+function alexaLists(lists, itemsById) {
+    return (Array.isArray(lists) ? lists : [])
+        .filter((l) => l && l.listId && !l.archived)
+        .map((l) => ({
+            id: l.listId,
+            name: l.listName || LIST_NAMES[l.listType] || l.listType || 'Liste',
+            type: l.listType || 'CUSTOM',
+            items: (Array.isArray(itemsById[l.listId]) ? itemsById[l.listId] : [])
+                .filter((i) => i && i.itemId && i.itemName && i.itemStatus !== 'COMPLETE')
+                .map((i) => ({ id: i.itemId, name: i.itemName, version: i.version })),
+        }));
+}
+
+// Item of a list by its name, case and accents ignored.
+function findListItem(list, name) {
+    const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    const wanted = norm(name);
+    return (list && list.items || []).find((i) => norm(i.name) === wanted) || null;
+}
+
 // Do not disturb by serial (1/0) from getDoNotDisturb.
 function dndBySerial(answer) {
     const result = {};
@@ -182,6 +205,7 @@ function smarthomeStates(answer) {
                 case 'Alexa.ContactSensor.detectionState':
                 case 'Alexa.MotionSensor.detectionState': values.detection = v === 'DETECTED' ? 1 : 0; break;
                 case 'Alexa.EndpointHealth.connectivity': values.reachable = v === 'OK' ? 1 : 0; break;
+                case 'Alexa.LockController.lockState': values.lock = v === 'LOCKED' ? 1 : 0; break;
                 case 'Alexa.RangeController.rangeValue': if (values.range === undefined) values.range = Number(v); break;
                 default: break;
             }
@@ -202,6 +226,8 @@ function smarthomeParameters(action, value) {
         case 'setPercentage':
             if (!Number.isFinite(n) || n < 0 || n > 100) return null;
             return { action, [action === 'setBrightness' ? 'brightness' : 'percentage']: String(Math.round(n)) };
+        case 'setLockState':
+            return value === 'LOCKED' || value === 'UNLOCKED' ? { action, lockState: value } : null;
         case 'setTargetTemperature':
             if (!Number.isFinite(n) || n < 4 || n > 35) return null;
             return { action, 'targetTemperature.value': n.toFixed(1), 'targetTemperature.scale': 'celsius' };
@@ -358,6 +384,8 @@ module.exports = {
     parsePlayer,
     parseActivity,
     soundList,
+    alexaLists,
+    findListItem,
     dndBySerial,
     bluetoothBySerial,
     smarthomeDevices,

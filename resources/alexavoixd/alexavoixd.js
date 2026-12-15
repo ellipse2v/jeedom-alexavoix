@@ -8,12 +8,13 @@
 //   GET  /volumes    { serial: volume }
 //   GET  /routines   [{id, name}] routines of the Alexa app
 //   GET  /sounds     [{id, name}] Amazon sound library
+//   GET  /lists      [{id, name, type, items: [{id, name, version}]}] Alexa lists; POST /lists/add, /lists/remove {list, text}
 //   GET  /smarthome  devices connected to Alexa (plugs, lights, sensors...)
 //   POST /smarthome/state  {ids: [applianceId]} -> {applianceId: {power, brightness, ...}}
 //   POST /smarthome/action {id, action, value?}
 //   POST /action     {serial, action, text?, volume?, value?, when?}, see ACTIONS
 // daemon -> Jeedom: POST JSON to <callback>?apikey=..., events "state", "devices", "volume", "player",
-//   "notifications", "routines", "sounds", "status" (do not disturb, Bluetooth), "activity" (last dialogue).
+//   "notifications", "routines", "sounds", "lists", "status" (do not disturb, Bluetooth), "activity" (last dialogue).
 // While connected, the player of each music device is read every minute and the alarms, reminders and timers every
 // 5 minutes; only changes are posted.
 //
@@ -30,6 +31,9 @@ const LOCALE = 'fr-FR';
 const RETRY_DELAY = 10 * 60 * 1000;
 const PLAYER_POLL = 60 * 1000;
 const NOTIFICATIONS_POLL = 5 * 60 * 1000;
+// Players: every minute only the Echo that play (or just got a media command), all of them every 15 minutes.
+const PLAYER_SWEEP = 15;
+const LISTS_POLL = 15 * 60 * 1000;
 // Jeedom waits 30 s for an answer; Amazon can hold a request much longer (rate limit: the library retries after 30-60 s).
 const ACTION_TIMEOUT = 20 * 1000;
 
@@ -375,8 +379,15 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
     const lastPlayer = {};
     let lastNotifications = '';
 
+    const playerState = {};
+    const activeUntil = {};
+    function playerActive(serial) {
+        return ['PLAYING', 'BUFFERING'].includes(playerState[serial]) || (activeUntil[serial] || 0) > now().getTime();
+    }
+
     async function pollPlayer(serial) {
         const p = lib.parsePlayer(await call('getPlayerInfo', serial));
+        playerState[serial] = p.state;
         const json = JSON.stringify(p);
         if (lastPlayer[serial] !== json) {
             lastPlayer[serial] = json;
@@ -385,6 +396,7 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
     }
 
     function refreshPlayerSoon(serial) {
+        activeUntil[serial] = now().getTime() + 5 * 60 * 1000;
         setTimer(() => pollPlayer(serial).catch((e) => log.debug('Player ' + serial + ': ' + e.message)), 2500);
     }
 
@@ -426,6 +438,56 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         return sounds;
     }
 
+    // --- Alexa lists (shopping, to-do...)
+    let lists = [];
+    let lastLists = '';
+    async function loadLists() {
+        const raw = await call('getListsV2');
+        const items = {};
+        for (const l of Array.isArray(raw) ? raw : []) {
+            if (l && l.listId && !l.archived) items[l.listId] = await call('getListItemsV2', l.listId, {});
+        }
+        lists = lib.alexaLists(raw, items);
+        const json = JSON.stringify(lists);
+        if (json !== lastLists) {
+            lastLists = json;
+            notify({ event: 'lists', lists });
+        }
+        return lists;
+    }
+
+    function listById(id) {
+        if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+        const l = lists.find((x) => x.id === id);
+        if (!l) throw httpError(404, 'Liste inconnue : ' + id);
+        return l;
+    }
+
+    async function listAdd(body) {
+        const l = listById(body && body.list);
+        const text = lib.cleanText(body.text);
+        if (text === '') throw httpError(400, 'Article vide');
+        await call('addListItem', l.id, { value: text });
+        return loadLists();
+    }
+
+    async function listRemove(body) {
+        const l = listById(body && body.list);
+        const item = lib.findListItem(l, body.text);
+        if (!item) throw httpError(404, '« ' + body.text + ' » n’est pas dans la liste ' + l.name);
+        await call('deleteListItem', l.id, item.id, { version: item.version });
+        return loadLists();
+    }
+
+    let listsTimer = null;
+    function reloadListsSoon() {
+        if (listsTimer) return;
+        listsTimer = setTimer(() => {
+            listsTimer = null;
+            loadLists().catch((e) => log.debug('Lists: ' + e.message));
+        }, 3000);
+    }
+
     // Real time events of Amazon (push connection): last dialogue, volume and player changes.
     let pushStarted = false;
     function startPush() {
@@ -441,6 +503,7 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
         for (const ev of ['ws-audio-player-state-change', 'ws-media-change']) {
             alexa.on(ev, (e) => { if (e && e.deviceSerialNumber) refreshPlayerSoon(e.deviceSerialNumber); });
         }
+        alexa.on('ws-todo-change', () => reloadListsSoon());
         alexa.on('ws-connect', () => log.info('Real time connection to Amazon open'));
         alexa.on('ws-disconnect', (retries, msg) => log.info('Real time connection to Amazon closed: ' + (msg || '')));
         try {
@@ -477,9 +540,11 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
     function startPolling() {
         if (polling) return;
         polling = true;
+        let tick = 0;
         const players = () => {
             if (state.state !== 'ok') return;
-            for (const d of devices().filter((x) => x.music && x.online)) {
+            const sweep = tick++ % PLAYER_SWEEP === 0;
+            for (const d of devices().filter((x) => x.music && x.online && (sweep || playerActive(x.serial)))) {
                 pollPlayer(d.serial).catch((e) => log.debug('Player ' + d.serial + ': ' + e.message));
             }
         };
@@ -489,6 +554,8 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             pollStatus().catch((e) => log.debug('Status: ' + e.message));
         };
         setRepeat(players, PLAYER_POLL);
+        setRepeat(() => { if (state.state === 'ok') loadLists().catch((e) => log.debug('Lists: ' + e.message)); }, LISTS_POLL);
+        loadLists().catch((e) => log.warning('Lists: ' + e.message));
         setRepeat(notifications, NOTIFICATIONS_POLL);
         players();
         notifications();
@@ -513,6 +580,11 @@ function createDaemon({ alexa, options, notify, store, log, setTimer = setTimeou
             case 'POST /smarthome/state': return smarthomeState(body);
             case 'POST /smarthome/action': return smarthomeAction(body);
             case 'POST /action': return action(body);
+            case 'GET /lists':
+                if (state.state !== 'ok') throw httpError(503, 'Session Amazon non connectée (' + state.state + ')');
+                return loadLists();
+            case 'POST /lists/add': return answerWithin(listAdd(body), 'listAdd');
+            case 'POST /lists/remove': return answerWithin(listRemove(body), 'listRemove');
             default: throw httpError(404, 'Route inconnue : ' + route);
         }
     }

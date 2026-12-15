@@ -136,7 +136,14 @@ class alexavoixWidget {
       $h .= '</div></div>';
     }
 
-    $h .= self::range($cmds, 'volume', 'volumeinfo', 0, 100, 5, '%', 'fas fa-volume-down', 'Volume');
+    $vol = self::range($cmds, 'volume', 'volumeinfo', 0, 100, 5, '%', 'fas fa-volume-down', 'Volume');
+    if ($vol !== '' && self::id($cmds, 'mute') !== '' && self::id($cmds, 'unmute') !== '') {
+      $muted = self::val($cmds, 'volumeinfo') === '0';
+      $vol = str_replace('<i class="fas fa-volume-down"></i>', '<button type="button" class="av-btn av-mute' . ($muted ? ' av-on' : '') . '" title="Couper / remettre le son"'
+        . ' data-av-mute="' . self::e(self::id($cmds, 'mute')) . '" data-av-unmute="' . self::e(self::id($cmds, 'unmute')) . '">'
+        . '<i class="fas fa-volume-down"></i><i class="fas fa-volume-mute"></i></button>', $vol);
+    }
+    $h .= $vol;
 
     // 2. Occasional use, folded: routines, radios, sounds.
     $more = '';
@@ -189,10 +196,43 @@ class alexavoixWidget {
     return $h . '</div>';
   }
 
+  // Items of a list as removable chips (the info holds "item, item, ...").
+  public static function listItems($value, $removeId) {
+    $h = '';
+    foreach (array_filter(array_map('trim', explode(', ', (string) $value)), 'strlen') as $item) {
+      $h .= '<span class="av-chip av-item">' . self::e($item)
+        . ($removeId !== '' ? '<button type="button" class="av-x" data-av-remove="' . self::e($removeId) . '" data-av-item="' . self::e($item) . '" title="Retirer">×</button>' : '')
+        . '</span>';
+    }
+    return $h;
+  }
+
+  // "Listes Alexa": for each list its items and a field to add one. $names: list key => list name.
+  public static function listsHtml(array $cmds, array $names) {
+    $h = '<div class="av-body av-lists">';
+    if (count($names) == 0) {
+      $h .= '<div class="av-last">Aucune liste</div>';
+    }
+    foreach ($names as $key => $name) {
+      $remove = self::id($cmds, 'remove_' . $key);
+      $items = self::val($cmds, 'items_' . $key);
+      $h .= '<div class="av-list"><div class="av-list-name">' . self::e($name) . '</div>';
+      $h .= '<div class="av-chips av-list-items" data-av-info="' . self::e(self::id($cmds, 'items_' . $key)) . '" data-av-kind="items" data-av-remove-id="' . self::e($remove) . '">'
+        . self::listItems($items, $remove) . '</div>';
+      if (self::id($cmds, 'add_' . $key) !== '') {
+        $h .= '<div class="av-add"><input type="text" class="av-text" placeholder="Ajouter…" maxlength="200" enterkeyhint="done">'
+          . '<button type="button" class="av-btn av-go" data-av-add="' . self::e(self::id($cmds, 'add_' . $key)) . '" title="Ajouter"><i class="fas fa-plus"></i></button></div>';
+      }
+      $h .= '</div>';
+    }
+    return $h . '</div>';
+  }
+
   // Smart home device connected to Alexa (plug, light, thermostat, sensor).
   public static function smarthomeHtml(array $cmds) {
     $h = '<div class="av-body av-sh">';
-    $power = self::toggle($cmds, 'power', 'turnOn', 'turnOff', 'fas fa-power-off', 'Allumé', 'Éteint', 'Allumer / éteindre', 'av-switch');
+    $power = self::toggle($cmds, 'power', 'turnOn', 'turnOff', 'fas fa-power-off', 'Allumé', 'Éteint', 'Allumer / éteindre', 'av-switch')
+      . self::toggle($cmds, 'lock', 'lock', 'unlock', 'fas fa-lock', 'Verrouillé', 'Ouvert', 'Verrouiller / déverrouiller', 'av-switch av-lock');
     $reading = '';
     foreach (array(
       'temperature' => array('fas fa-thermometer-half', '°C'),
